@@ -40,6 +40,8 @@ func installOps(bin string) []install.Op {
 	return []install.Op{
 		{Event: "PreToolUse", Matcher: "Agent", Command: bin + " hook pretool-agent"},
 		{Event: "PreToolUse", Matcher: "Edit|Write", Command: bin + " hook pretool-edit"},
+		{Event: "PreToolUse", Matcher: "Bash", Command: bin + " hook pretool-bash"},
+		{Event: "PreToolUse", Matcher: "Read|Edit|Write", Command: bin + " hook pretool-file"},
 		{Event: "PostToolUse", Matcher: "Agent|Bash", Command: bin + " hook posttool"},
 	}
 }
