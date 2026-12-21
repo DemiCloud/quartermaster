@@ -84,7 +84,7 @@ func runStats(args []string, out, errw io.Writer) int {
 		return 1
 	}
 	cutoff := time.Now().Add(-time.Duration(*days) * 24 * time.Hour).Unix()
-	stats.Render(out, dlog.Since(ev, cutoff), *byProject)
+	stats.Render(out, dlog.Since(ev, cutoff), *byProject, statsOptions(loadPolicy()))
 	return 0
 }
 
@@ -111,18 +111,55 @@ func runHook(args []string, in io.Reader, out io.Writer) int {
 // markers builds the ladder thresholds from the policy; a bad policy
 // falls back to defaults so enforcement never silently turns off.
 func markers() hook.Markers {
+	p := loadPolicy()
+	m := hook.Markers{
+		Dir:    hook.DefaultMarkerDir(),
+		Now:    time.Now(),
+		Exempt: p.Ladder.ExemptAgents,
+	}
+	for _, t := range p.Tiers {
+		if !t.Required {
+			continue
+		}
+		w := t.Window.D()
+		if w <= 0 {
+			w = p.Ladder.Window.D()
+		}
+		m.Required = append(m.Required, hook.Requirement{Name: t.Name, Window: w, SkipWindow: p.Ladder.SkipWindow.D()})
+	}
+	return m
+}
+
+// loadPolicy returns the user's policy, or the defaults if it is unreadable.
+func loadPolicy() policy.Policy {
 	p, err := policy.Load(policy.DefaultPath())
 	if err != nil {
-		p = policy.Default()
+		return policy.Default()
 	}
-	return hook.Markers{
-		Dir:             hook.DefaultMarkerDir(),
-		Now:             time.Now(),
-		LocalWindow:     p.Ladder.LocalWindow.D(),
-		FreeWindow:      p.Ladder.FreeWindow.D(),
-		SkipLocalWindow: p.Ladder.SkipLocalWindow.D(),
-		Exempt:          p.Ladder.ExemptAgents,
+	return p
+}
+
+// statsOptions names the user's tiers for the report; a tier whose backends
+// are all class claude counts as Claude spend.
+func statsOptions(p policy.Policy) stats.Options {
+	class := make(map[string]string, len(p.Backends))
+	for _, b := range p.Backends {
+		class[b.Name] = b.Class
 	}
+	var o stats.Options
+	for _, t := range p.Tiers {
+		o.Order = append(o.Order, t.Name)
+		allClaude := len(t.Backends) > 0
+		for _, b := range t.Backends {
+			if class[b] != "claude" {
+				allClaude = false
+			}
+		}
+		if allClaude {
+			o.Claude = append(o.Claude, t.Name)
+		}
+	}
+	return o
 }
 
 func runPolicy(args []string, out, errw io.Writer) int {

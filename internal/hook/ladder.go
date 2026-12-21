@@ -4,16 +4,25 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
-// Markers configures the ladder check.
+// Requirement is a tier that must have been tried recently. Its marker is
+// Dir/Name; Dir/skip-Name excuses it for SkipWindow.
+type Requirement struct {
+	Name       string
+	Window     time.Duration
+	SkipWindow time.Duration
+}
+
+// Markers configures the ladder check. Zero windows fall back to 30m (try)
+// and 12h (skip); a nil Exempt falls back to the built-in exempt list.
 type Markers struct {
-	Dir string
-	Now time.Time
-	// Zero values fall back to the defaults (30m, 30m, 12h, built-in exempt list).
-	LocalWindow, FreeWindow, SkipLocalWindow time.Duration
-	Exempt                                   []string
+	Dir      string
+	Now      time.Time
+	Required []Requirement
+	Exempt   []string
 }
 
 func orDefault(d, def time.Duration) time.Duration {
@@ -21,6 +30,11 @@ func orDefault(d, def time.Duration) time.Duration {
 		return def
 	}
 	return d
+}
+
+func (m Markers) satisfied(r Requirement) bool {
+	return m.fresh(r.Name, orDefault(r.Window, 30*time.Minute)) ||
+		m.fresh("skip-"+r.Name, orDefault(r.SkipWindow, 12*time.Hour))
 }
 
 func (m Markers) exempt(agent string) bool {
@@ -90,21 +104,22 @@ func LadderCheck(in Input, m Markers) *Decision {
 			return nil
 		}
 	}
-	localOK := m.fresh("local", orDefault(m.LocalWindow, 30*time.Minute)) || m.fresh("skip-local", orDefault(m.SkipLocalWindow, 12*time.Hour))
-	freeOK := m.fresh("free", orDefault(m.FreeWindow, 30*time.Minute))
-	if localOK && freeOK {
+	var status []string
+	ok := true
+	for _, r := range m.Required {
+		n := 0
+		if m.satisfied(r) {
+			n = 1
+		} else {
+			ok = false
+		}
+		status = append(status, fmt.Sprintf("%s=%d", r.Name, n))
+	}
+	if ok {
 		return nil
 	}
-	local := 0
-	if localOK {
-		local = 1
-	}
-	free := 0
-	if freeOK {
-		free = 1
-	}
 	reason := fmt.Sprintf(
-		`Ladder check (local=%d, free=%d). Claude tokens are the last resort. Actually run `+"`local-agent`"+` (skill) and `+"`free-ask`"+` (no secrets/personal data/genuinely private-repo code; code from a public or to-be-public repo is fine even if unpushed) on this task or a slice of it, then re-spawn. Typing a reason does not unlock this; only a real recent run does. If free-ask exits 75 or local-agent fails, that still counts as tried.`,
-		local, free)
+		"Ladder check (%s). Claude tokens are the last resort. Actually run each required tier with 0 above on this task or a slice of it (no secrets/personal data/genuinely private-repo code to public-only backends), then re-spawn. Typing a reason does not unlock this; only a real recent run does. If a tier fails or is rate-limited, that still counts as tried.",
+		strings.Join(status, ", "))
 	return &Decision{Reason: reason}
 }
