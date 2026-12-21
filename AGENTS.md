@@ -36,6 +36,7 @@ make clean
 - `internal/policy`: ladder.toml loader (strict; unknown keys error)
 - `internal/cred`: credential store (0600 file) and `store:`/`env:`/`cmd:` reference resolver; never prints values
 - `internal/backend`: OpenAI-compatible chat client (openai, ollama, llamacpp, cloudflare classes); caller resolves credentials
+- `internal/inventory`: read-only scan of skills, agents, plugins, MCP servers, hooks in a Claude config dir
 - `internal/install`: settings.json hook installer (order-preserving JSON, manifest, three-way uninstall)
 - `internal/hook`: hook input parsing, ladder check, usage recording
 - `internal/version`: ldflags-injected build metadata
