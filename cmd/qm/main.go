@@ -24,6 +24,9 @@ commands:
   hook posttool        PostToolUse usage recorder (stdin JSON)
   stats                delegation report
   policy check         validate ladder.toml
+  install              add qm hooks to settings.json
+  uninstall            remove only what qm installed
+  doctor               check installed hooks
   version              print version
 `
 
@@ -45,6 +48,8 @@ func run(args []string, in io.Reader, out, errw io.Writer) int {
 		return 0
 	case "stats":
 		return runStats(args[1:], out, errw)
+	case "install", "uninstall", "doctor":
+		return runInstall(args[0], args[1:], out, errw)
 	case "policy":
 		return runPolicy(args[1:], out, errw)
 	case "hook":
