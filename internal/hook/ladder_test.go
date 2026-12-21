@@ -119,7 +119,7 @@ func TestLadderCheck(t *testing.T) {
 			if tc.subagent != "" {
 				in.ToolInput = map[string]any{"subagent_type": tc.subagent}
 			}
-			d := LadderCheck(in, Markers{Dir: dir, Now: now})
+			d := LadderCheck(in, Markers{Dir: dir, Now: now, Required: []Requirement{{Name: "local"}, {Name: "free"}}})
 			if tc.wantAllow {
 				if d != nil {
 					t.Fatalf("want allow, got deny: %s", d.Reason)
@@ -135,14 +135,35 @@ func TestLadderCheck(t *testing.T) {
 			}
 			for _, frag := range []string{
 				"Claude tokens are the last resort",
-				"`local-agent` (skill)",
-				"`free-ask`",
-				"If free-ask exits 75 or local-agent fails, that still counts as tried.",
+				"run each required tier",
+				"that still counts as tried.",
 			} {
 				if !strings.Contains(d.Reason, frag) {
 					t.Errorf("reason missing fragment %q", frag)
 				}
 			}
 		})
+	}
+}
+
+func TestLadderCheckCustomTiers(t *testing.T) {
+	now := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	m := Markers{Dir: dir, Now: now, Required: []Requirement{{Name: "garage", Window: 5 * time.Minute}}}
+	in := Input{ToolName: "Agent"}
+	d := LadderCheck(in, m)
+	if d == nil || !strings.HasPrefix(d.Reason, "Ladder check (garage=0).") {
+		t.Fatalf("want deny naming garage, got %+v", d)
+	}
+	touch(t, filepath.Join(dir, "garage"), now.Add(-10*time.Minute))
+	if LadderCheck(in, m) == nil {
+		t.Fatal("marker older than the tier window must deny")
+	}
+	touch(t, filepath.Join(dir, "garage"), now.Add(-time.Minute))
+	if d := LadderCheck(in, m); d != nil {
+		t.Fatalf("fresh marker must allow: %s", d.Reason)
+	}
+	if d := LadderCheck(in, Markers{Dir: dir, Now: now}); d != nil {
+		t.Fatalf("no required tiers must allow: %s", d.Reason)
 	}
 }

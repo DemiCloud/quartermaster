@@ -22,6 +22,8 @@ func sampleEvents() []dlog.Event {
 	}
 }
 
+var testOpts = Options{Order: []string{"local", "gemini", "groq", "cloudflare", "kaggle"}}
+
 const note = `note: 'processed' = work a Claude tier would otherwise have read/written; it is an upper bound on savings,
 since Claude still reads each result. Main-session tokens are not logged here.`
 
@@ -33,14 +35,14 @@ groq              1     1       300       150
 kaggle            1     0        10         5
 local             1     0       100        50`
 
-const projectTable = `project               local     gemini       groq cloudflare claude-sub     kaggle
-proj-a                    1          1          0          0          1          0
+const projectTable = `project               local     gemini       groq cloudflare     kaggle claude-sub
+proj-a                    1          1          0          0          0          1
 proj-b                    0          0          1          1          0          0
-proj-c                    0          0          0          0          0          1`
+proj-c                    0          0          0          0          1          0`
 
 const freeAskLine = `free-ask: 1 cooldown skips, 1 full escalations to Haiku`
 
-const totals = `processed off-Claude: 1,500 tokens (local 150, free 1,350)
+const totals = `processed off-Claude: 1,515 tokens
 Claude subagents:     7,500 tokens`
 
 func TestRender(t *testing.T) {
@@ -80,7 +82,7 @@ groq              0   (unused in this window)
 cloudflare        0   (unused in this window)
 kaggle            0   (unused in this window)
 
-processed off-Claude: 15 tokens (local 15, free 0)
+processed off-Claude: 15 tokens
 Claude subagents:     0 tokens
 ` + note + "\n",
 		},
@@ -95,12 +97,12 @@ groq              0   (unused in this window)
 cloudflare        0   (unused in this window)
 kaggle            0   (unused in this window)
 
-project               local     gemini       groq cloudflare claude-sub     kaggle
-?                         1          0          0          0          0          0
-alpha                     1          0          0          0          0          0
-zeta                      1          0          0          0          0          0
+project               local     gemini       groq cloudflare     kaggle
+?                         1          0          0          0          0
+alpha                     1          0          0          0          0
+zeta                      1          0          0          0          0
 
-processed off-Claude: 0 tokens (local 0, free 0)
+processed off-Claude: 0 tokens
 Claude subagents:     0 tokens
 ` + note + "\n",
 		},
@@ -108,7 +110,7 @@ Claude subagents:     0 tokens
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var sb strings.Builder
-			Render(&sb, tc.ev, tc.byProject)
+			Render(&sb, tc.ev, tc.byProject, testOpts)
 			if sb.String() != tc.want {
 				t.Fatalf("Render output mismatch.\ngot:\n%swant:\n%s", sb.String(), tc.want)
 			}

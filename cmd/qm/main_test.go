@@ -76,7 +76,7 @@ func TestPolicyCheck(t *testing.T) {
 	if rc, o := run1(); rc != 0 || !strings.Contains(o, "defaults are valid") {
 		t.Fatalf("missing file: rc=%d %q", rc, o)
 	}
-	os.WriteFile(pf, []byte("[ladder]\nlocal_window = \"10m\"\n"), 0o600)
+	os.WriteFile(pf, []byte("[ladder]\nwindow = \"10m\"\n"), 0o600)
 	if rc, o := run1(); rc != 0 || !strings.Contains(o, "ok") {
 		t.Fatalf("valid: rc=%d %q", rc, o)
 	}
@@ -90,13 +90,31 @@ func TestMarkersFromPolicy(t *testing.T) {
 	dir := t.TempDir()
 	pf := filepath.Join(dir, "ladder.toml")
 	t.Setenv("QM_POLICY", pf)
-	os.WriteFile(pf, []byte("[ladder]\nlocal_window = \"10m\"\nexempt_agents = [\"x\"]\n"), 0o600)
+	os.WriteFile(pf, []byte("[ladder]\nwindow = \"10m\"\nexempt_agents = [\"x\"]\n"), 0o600)
 	m := markers()
-	if m.LocalWindow.Minutes() != 10 || len(m.Exempt) != 1 || m.Exempt[0] != "x" {
+	if len(m.Required) != 2 || m.Required[0].Name != "local" || m.Required[0].Window.Minutes() != 10 || len(m.Exempt) != 1 || m.Exempt[0] != "x" {
 		t.Fatalf("markers = %+v", m)
 	}
 	os.WriteFile(pf, []byte("bogus = 1\n"), 0o600)
-	if m := markers(); m.LocalWindow.Minutes() != 30 {
-		t.Fatalf("bad policy must fall back to defaults, got %v", m.LocalWindow)
+	if m := markers(); len(m.Required) != 2 || m.Required[0].Window.Minutes() != 30 {
+		t.Fatalf("bad policy must fall back to defaults, got %+v", m)
+	}
+}
+
+func TestMarkersCustomTiers(t *testing.T) {
+	dir := t.TempDir()
+	pf := filepath.Join(dir, "ladder.toml")
+	t.Setenv("QM_POLICY", pf)
+	body := "[[backend]]\nname = \"box\"\nclass = \"llamacpp\"\nurl = \"http://192.0.2.1:8080\"\n" +
+		"[[tier]]\nname = \"garage\"\nbackends = [\"box\"]\nrequired = true\nwindow = \"5m\"\n" +
+		"[[tier]]\nname = \"spare\"\nbackends = [\"box\"]\n"
+	os.WriteFile(pf, []byte(body), 0o600)
+	m := markers()
+	if len(m.Required) != 1 || m.Required[0].Name != "garage" || m.Required[0].Window.Minutes() != 5 {
+		t.Fatalf("markers = %+v", m)
+	}
+	o := statsOptions(loadPolicy())
+	if len(o.Order) != 2 || o.Order[0] != "garage" || len(o.Claude) != 0 {
+		t.Fatalf("stats options = %+v", o)
 	}
 }

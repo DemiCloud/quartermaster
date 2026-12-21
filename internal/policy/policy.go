@@ -37,12 +37,13 @@ func (d Duration) MarshalText() ([]byte, error) {
 	return []byte(time.Duration(d).String()), nil
 }
 
-// Ladder holds the hook thresholds and exempt agents.
+// Ladder holds the hook thresholds and exempt agents. Window is how recently
+// a required tier must have been tried; SkipWindow is how long a
+// "skip-<tier>" marker excuses a tier.
 type Ladder struct {
-	LocalWindow     Duration `toml:"local_window"`
-	FreeWindow      Duration `toml:"free_window"`
-	SkipLocalWindow Duration `toml:"skip_local_window"`
-	ExemptAgents    []string `toml:"exempt_agents"`
+	Window       Duration `toml:"window"`
+	SkipWindow   Duration `toml:"skip_window"`
+	ExemptAgents []string `toml:"exempt_agents"`
 }
 
 // Backend is one configured connection: an instance of a backend class
@@ -61,11 +62,15 @@ type Backend struct {
 
 // Tier is a user-named group of backends. Tiers are tried in file order
 // (first is highest priority); backends within a tier are picked per Spread.
+// A Required tier must have been tried (fresh marker named after the tier,
+// within Window or the ladder default) before a Claude Agent spawn.
 type Tier struct {
 	Name     string   `toml:"name"`
 	Backends []string `toml:"backends"`
 	Spread   string   `toml:"spread"`
 	For      []string `toml:"for"`
+	Required bool     `toml:"required"`
+	Window   Duration `toml:"window"`
 }
 
 // Escalation holds retry and dispatch limits.
@@ -87,10 +92,9 @@ type Policy struct {
 func Default() Policy {
 	return Policy{
 		Ladder: Ladder{
-			LocalWindow:     Duration(30 * time.Minute),
-			FreeWindow:      Duration(30 * time.Minute),
-			SkipLocalWindow: Duration(12 * time.Hour),
-			ExemptAgents:    []string{"web-fetch", "claude-code-guide", "statusline-setup"},
+			Window:       Duration(30 * time.Minute),
+			SkipWindow:   Duration(12 * time.Hour),
+			ExemptAgents: []string{"web-fetch", "claude-code-guide", "statusline-setup"},
 		},
 		Backends: []Backend{
 			{Name: "local-ollama", Class: "ollama", URL: "http://localhost:11434", Model: "qwen3-coder:30b"},
@@ -101,8 +105,8 @@ func Default() Policy {
 			{Name: "claude-sonnet", Class: "claude", Model: "sonnet"},
 		},
 		Tiers: []Tier{
-			{Name: "local", Backends: []string{"local-ollama"}, For: []string{"read", "code-small"}},
-			{Name: "free", Backends: []string{"gemini", "groq", "workers-ai"}, Spread: "least-used-today"},
+			{Name: "local", Backends: []string{"local-ollama"}, For: []string{"read", "code-small"}, Required: true},
+			{Name: "free", Backends: []string{"gemini", "groq", "workers-ai"}, Spread: "least-used-today", Required: true},
 			{Name: "haiku", Backends: []string{"claude-haiku"}},
 			{Name: "sonnet", Backends: []string{"claude-sonnet"}},
 		},
@@ -240,14 +244,11 @@ func (b Backend) field(name string) string {
 // Validate checks the policy invariants. Error messages name the tier
 // index and name where applicable.
 func (p Policy) Validate() error {
-	if p.Ladder.LocalWindow.D() <= 0 {
-		return errors.New("policy: ladder.local_window must be > 0")
+	if p.Ladder.Window.D() <= 0 {
+		return errors.New("policy: ladder.window must be > 0")
 	}
-	if p.Ladder.FreeWindow.D() <= 0 {
-		return errors.New("policy: ladder.free_window must be > 0")
-	}
-	if p.Ladder.SkipLocalWindow.D() <= 0 {
-		return errors.New("policy: ladder.skip_local_window must be > 0")
+	if p.Ladder.SkipWindow.D() <= 0 {
+		return errors.New("policy: ladder.skip_window must be > 0")
 	}
 
 	backends := make(map[string]bool, len(p.Backends))
@@ -284,6 +285,12 @@ func (p Policy) Validate() error {
 			return fmt.Errorf("policy: tier[%d] (%s): duplicate tier name", i, t.Name)
 		}
 		tiers[t.Name] = true
+		if strings.ContainsAny(t.Name, `/\`) || t.Name == "." || t.Name == ".." {
+			return fmt.Errorf("policy: tier[%d] (%s): name is used as a marker file and must not contain path separators", i, t.Name)
+		}
+		if t.Window.D() < 0 {
+			return fmt.Errorf("policy: tier[%d] (%s): window must be >= 0", i, t.Name)
+		}
 		if !allowedSpreads[t.Spread] {
 			return fmt.Errorf("policy: tier[%d] (%s): spread %q not in {ordered, least-used-today, round-robin}", i, t.Name, t.Spread)
 		}

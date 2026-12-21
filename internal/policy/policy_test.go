@@ -29,7 +29,7 @@ func TestParseEmptyEqualsDefault(t *testing.T) {
 func TestParsePartialOverrideKeepsOtherDefaults(t *testing.T) {
 	const doc = `
 [ladder]
-local_window = "45m"
+window = "45m"
 
 [escalation]
 dispatch_cap = 7
@@ -38,14 +38,11 @@ dispatch_cap = 7
 	if err != nil {
 		t.Fatalf("Parse error: %v", err)
 	}
-	if got.Ladder.LocalWindow.D() != 45*time.Minute {
-		t.Errorf("LocalWindow = %v, want 45m", got.Ladder.LocalWindow.D())
+	if got.Ladder.Window.D() != 45*time.Minute {
+		t.Errorf("Window = %v, want 45m", got.Ladder.Window.D())
 	}
-	if got.Ladder.FreeWindow.D() != 30*time.Minute {
-		t.Errorf("FreeWindow = %v, want default 30m", got.Ladder.FreeWindow.D())
-	}
-	if got.Ladder.SkipLocalWindow.D() != 12*time.Hour {
-		t.Errorf("SkipLocalWindow = %v, want default 12h", got.Ladder.SkipLocalWindow.D())
+	if got.Ladder.SkipWindow.D() != 12*time.Hour {
+		t.Errorf("SkipWindow = %v, want default 12h", got.Ladder.SkipWindow.D())
 	}
 	wantExempt := []string{"web-fetch", "claude-code-guide", "statusline-setup"}
 	if !reflect.DeepEqual(got.Ladder.ExemptAgents, wantExempt) {
@@ -151,7 +148,7 @@ bogus = 1
 			name: "bad duration",
 			doc: `
 [ladder]
-local_window = "banana"
+window = "banana"
 `,
 		},
 		{
@@ -317,7 +314,7 @@ func TestLoadRealFile(t *testing.T) {
 	path := filepath.Join(dir, "ladder.toml")
 	doc := `
 [ladder]
-local_window = "1h"
+window = "1h"
 
 [[backend]]
 name  = "local"
@@ -335,11 +332,11 @@ backends = ["local"]
 	if err != nil {
 		t.Fatalf("Load(%q) error: %v", path, err)
 	}
-	if got.Ladder.LocalWindow.D() != time.Hour {
-		t.Errorf("LocalWindow = %v, want 1h", got.Ladder.LocalWindow.D())
+	if got.Ladder.Window.D() != time.Hour {
+		t.Errorf("Window = %v, want 1h", got.Ladder.Window.D())
 	}
-	if got.Ladder.FreeWindow.D() != 30*time.Minute {
-		t.Errorf("FreeWindow = %v, want default 30m", got.Ladder.FreeWindow.D())
+	if got.Ladder.SkipWindow.D() != 12*time.Hour {
+		t.Errorf("SkipWindow = %v, want default 12h", got.Ladder.SkipWindow.D())
 	}
 	if len(got.Tiers) != 1 || got.Tiers[0].Name != "local" {
 		t.Errorf("Tiers = %+v, want single local tier", got.Tiers)

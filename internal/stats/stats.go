@@ -11,14 +11,29 @@ import (
 	"github.com/demicloud/quartermaster/internal/dlog"
 )
 
-// projectTierOrder is the fixed column order of the per-project table.
-var projectTierOrder = []string{"local", "gemini", "groq", "cloudflare", "claude-sub", "kaggle"}
+// ClaudeSub is the tier the hooks record Claude subagent spawns under.
+const ClaudeSub = "claude-sub"
 
-// unusedTiers are printed as "(unused in this window)" when they have 0 calls.
-var unusedTiers = []string{"local", "gemini", "groq", "cloudflare", "kaggle"}
+// Options names the user's tiers. Order is the configured tier priority
+// (columns and "unused" lines); Claude lists tiers that count as Claude
+// spend. ClaudeSub always counts. Tiers seen in the log but absent from Order
+// are appended alphabetically, so nothing is hidden.
+type Options struct {
+	Order  []string
+	Claude []string
+}
 
-// offClaudeTiers contribute to the "processed off-Claude" total.
-var offClaudeTiers = []string{"local", "gemini", "groq", "cloudflare"}
+func (o Options) isClaude(tier string) bool {
+	if tier == ClaudeSub {
+		return true
+	}
+	for _, c := range o.Claude {
+		if c == tier {
+			return true
+		}
+	}
+	return false
+}
 
 type tierStat struct {
 	calls       int
@@ -33,7 +48,7 @@ type tierStat struct {
 
 // Render writes the statistics report for ev to w. When byProject is true a
 // per-project (CWD) call table is included.
-func Render(w io.Writer, ev []dlog.Event, byProject bool) {
+func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	tiers := make(map[string]*tierStat)
 	get := func(name string) *tierStat {
 		ts := tiers[name]
@@ -79,6 +94,21 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool) {
 		}
 	}
 
+	// columns: configured tiers first, then any other tier with calls.
+	columns := append([]string(nil), opt.Order...)
+	listed := make(map[string]bool, len(columns))
+	for _, c := range columns {
+		listed[c] = true
+	}
+	var extra []string
+	for name, ts := range tiers {
+		if ts.calls > 0 && !listed[name] && name != "free-ask" {
+			extra = append(extra, name)
+		}
+	}
+	sort.Strings(extra)
+	columns = append(columns, extra...)
+
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "%-12s%7s%6s%10s%10s\n", "tier", "calls", "fail", "tok in", "tok out")
@@ -95,7 +125,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool) {
 		fmt.Fprintf(&b, "%-12s%7d%6d%10d%10d\n", name, ts.calls, ts.fail, ts.tin, ts.tout)
 	}
 
-	for _, name := range unusedTiers {
+	for _, name := range opt.Order {
 		ts := tiers[name]
 		if ts == nil || ts.calls == 0 {
 			fmt.Fprintf(&b, "%-12s%7d   (unused in this window)\n", name, 0)
@@ -105,7 +135,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool) {
 	if byProject {
 		b.WriteString("\n")
 		fmt.Fprintf(&b, "%-16s", "project")
-		for _, tier := range projectTierOrder {
+		for _, tier := range columns {
 			fmt.Fprintf(&b, "%11s", tier)
 		}
 		b.WriteString("\n")
@@ -130,7 +160,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool) {
 		})
 		for _, r := range rows {
 			fmt.Fprintf(&b, "%-16s", r.name)
-			for _, tier := range projectTierOrder {
+			for _, tier := range columns {
 				fmt.Fprintf(&b, "%11d", proj[r.name][tier])
 			}
 			b.WriteString("\n")
@@ -143,23 +173,18 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool) {
 	}
 
 	b.WriteString("\n")
-	off := int64(0)
-	for _, name := range offClaudeTiers {
-		if ts := tiers[name]; ts != nil {
+	off, claude := int64(0), int64(0)
+	for name, ts := range tiers {
+		switch {
+		case name == "free-ask":
+		case opt.isClaude(name):
+			claude += ts.tin + ts.tout
+		default:
 			off += ts.tin + ts.tout
 		}
 	}
-	local := int64(0)
-	if ts := tiers["local"]; ts != nil {
-		local = ts.tin + ts.tout
-	}
-	fmt.Fprintf(&b, "processed off-Claude: %s tokens (local %s, free %s)\n",
-		thousands(off), thousands(local), thousands(off-local))
+	fmt.Fprintf(&b, "processed off-Claude: %s tokens\n", thousands(off))
 
-	claude := int64(0)
-	if ts := tiers["claude-sub"]; ts != nil {
-		claude = ts.tin + ts.tout
-	}
 	fmt.Fprintf(&b, "Claude subagents:     %s tokens\n", thousands(claude))
 
 	b.WriteString("note: 'processed' = work a Claude tier would otherwise have read/written; it is an upper bound on savings,\n")
