@@ -39,6 +39,7 @@ make clean
 - `internal/inventory`: read-only scan of skills, agents, plugins, MCP servers, hooks in a Claude config dir
 - `internal/install`: settings.json hook installer (order-preserving JSON, manifest, three-way uninstall)
 - `internal/hook`: hook input parsing, ladder check, usage recording
+- `internal/lintctx`: CLAUDE.md/AGENTS.md size budget check and cross-file duplicate lines
 - `internal/version`: ldflags-injected build metadata
 - `.scratch/` (design, build plan, journals) and `.wiki/` (wiki clone) are gitignored
 
