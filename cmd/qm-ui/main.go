@@ -15,6 +15,7 @@ import (
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/install"
 	"github.com/demicloud/quartermaster/internal/inventory"
+	"github.com/demicloud/quartermaster/internal/version"
 )
 
 // kinds are the inventory tabs, in order; the Delegation tab follows them.
@@ -173,7 +174,25 @@ func (w *window) Event(e ui.Event) bool {
 	return w.tabs.Event(e) || w.tables[w.tabs.Selected].Event(e)
 }
 
+const usage = `qm-ui - DemiGlass window onto qm's inventory and delegation log
+usage: qm-ui [--help] [--version]
+  -h, --help      show this help
+      --version   print version
+`
+
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "-h", "--help":
+			fmt.Print(usage)
+		case "--version":
+			fmt.Println(version.Print())
+		default:
+			fmt.Fprint(os.Stderr, usage)
+			os.Exit(2)
+		}
+		return
+	}
 	w := &window{}
 	w.init()
 	w.app = ui.New(ui.Config{
