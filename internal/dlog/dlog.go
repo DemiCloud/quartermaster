@@ -1,0 +1,103 @@
+// Package dlog implements an append-only JSONL delegation log:
+// one JSON object per line.
+package dlog
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Event is one delegation-log entry.
+type Event struct {
+	TS        int64   `json:"ts"`
+	Tier      string  `json:"tier"` // local gemini groq cloudflare kaggle claude-sub free-ask
+	CWD       string  `json:"cwd,omitempty"`
+	Model     string  `json:"model,omitempty"`
+	Agent     string  `json:"agent,omitempty"`
+	Cmd       string  `json:"cmd,omitempty"`
+	OK        *bool   `json:"ok,omitempty"` // nil means true
+	Tin       int64   `json:"tin,omitempty"`
+	Tout      int64   `json:"tout,omitempty"`
+	Total     int64   `json:"total,omitempty"`
+	Secs      float64 `json:"secs,omitempty"`
+	Skipped   string  `json:"skipped,omitempty"` // free-ask cooldown skip reason
+	Escalated bool    `json:"escalated,omitempty"`
+}
+
+// Failed reports whether the event explicitly recorded a failure.
+func (e Event) Failed() bool { return e.OK != nil && !*e.OK }
+
+// DefaultPath returns $QM_LOG if set, else ~/.local/share/delegation/log.jsonl.
+func DefaultPath() string {
+	if p := os.Getenv("QM_LOG"); p != "" {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Join(".local", "share", "delegation", "log.jsonl")
+	}
+	return filepath.Join(home, ".local", "share", "delegation", "log.jsonl")
+}
+
+// Append appends e as one JSON line to path, creating parent dirs as needed.
+// If e.TS is 0 it is set to the current Unix time. The line is written with a
+// single Write call on a file opened O_APPEND|O_CREATE|O_WRONLY 0o644.
+func Append(path string, e Event) error {
+	if e.TS == 0 {
+		e.TS = time.Now().Unix()
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Write(b)
+	return err
+}
+
+// ReadAll reads every valid event from path. A missing file yields nil, nil.
+// Blank and malformed lines are skipped silently.
+func ReadAll(path string) ([]Event, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []Event
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var e Event
+		if json.Unmarshal([]byte(line), &e) != nil {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+// Since returns the events with TS strictly greater than cutoff.
+func Since(ev []Event, cutoff int64) []Event {
+	var out []Event
+	for _, e := range ev {
+		if e.TS > cutoff {
+			out = append(out, e)
+		}
+	}
+	return out
+}

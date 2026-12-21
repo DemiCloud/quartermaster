@@ -1,0 +1,148 @@
+package hook
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func touch(t *testing.T, path string, mtime time.Time) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLadderCheck(t *testing.T) {
+	now := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name      string
+		subagent  string
+		setup     func(t *testing.T, dir string)
+		wantAllow bool
+		wantLocal int
+		wantFree  int
+	}{
+		{
+			name: "fresh local and free",
+			setup: func(t *testing.T, dir string) {
+				touch(t, filepath.Join(dir, "local"), now.Add(-10*time.Minute))
+				touch(t, filepath.Join(dir, "free"), now.Add(-10*time.Minute))
+			},
+			wantAllow: true,
+		},
+		{
+			name: "stale local and free",
+			setup: func(t *testing.T, dir string) {
+				touch(t, filepath.Join(dir, "local"), now.Add(-time.Hour))
+				touch(t, filepath.Join(dir, "free"), now.Add(-time.Hour))
+			},
+			wantAllow: false,
+			wantLocal: 0,
+			wantFree:  0,
+		},
+		{
+			name:      "missing markers",
+			wantAllow: false,
+			wantLocal: 0,
+			wantFree:  0,
+		},
+		{
+			name: "skip-local within 12h",
+			setup: func(t *testing.T, dir string) {
+				touch(t, filepath.Join(dir, "skip-local"), now.Add(-2*time.Hour))
+				touch(t, filepath.Join(dir, "free"), now.Add(-10*time.Minute))
+			},
+			wantAllow: true,
+		},
+		{
+			name: "skip-local stale beyond 12h",
+			setup: func(t *testing.T, dir string) {
+				touch(t, filepath.Join(dir, "skip-local"), now.Add(-13*time.Hour))
+				touch(t, filepath.Join(dir, "free"), now.Add(-10*time.Minute))
+			},
+			wantAllow: false,
+			wantLocal: 0,
+			wantFree:  1,
+		},
+		{
+			name:      "exempt web-fetch",
+			subagent:  "web-fetch",
+			wantAllow: true,
+		},
+		{
+			name:      "exempt claude-code-guide",
+			subagent:  "claude-code-guide",
+			wantAllow: true,
+		},
+		{
+			name:      "exempt statusline-setup",
+			subagent:  "statusline-setup",
+			wantAllow: true,
+		},
+		{
+			name: "dir marker with one fresh entry",
+			setup: func(t *testing.T, dir string) {
+				touch(t, filepath.Join(dir, "local", "old-run"), now.Add(-2*time.Hour))
+				touch(t, filepath.Join(dir, "local", "new-run"), now.Add(-10*time.Minute))
+				touch(t, filepath.Join(dir, "free"), now.Add(-10*time.Minute))
+			},
+			wantAllow: true,
+		},
+		{
+			name: "dir marker all entries stale",
+			setup: func(t *testing.T, dir string) {
+				touch(t, filepath.Join(dir, "local", "old-run"), now.Add(-2*time.Hour))
+				touch(t, filepath.Join(dir, "free"), now.Add(-10*time.Minute))
+			},
+			wantAllow: false,
+			wantLocal: 0,
+			wantFree:  1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.setup != nil {
+				tc.setup(t, dir)
+			}
+			in := Input{ToolName: "Agent"}
+			if tc.subagent != "" {
+				in.ToolInput = map[string]any{"subagent_type": tc.subagent}
+			}
+			d := LadderCheck(in, Markers{Dir: dir, Now: now})
+			if tc.wantAllow {
+				if d != nil {
+					t.Fatalf("want allow, got deny: %s", d.Reason)
+				}
+				return
+			}
+			if d == nil {
+				t.Fatal("want deny, got allow")
+			}
+			want := "Ladder check (local=" + strconv.Itoa(tc.wantLocal) + ", free=" + strconv.Itoa(tc.wantFree) + ")."
+			if !strings.HasPrefix(d.Reason, want) {
+				t.Errorf("reason = %q, want prefix %q", d.Reason, want)
+			}
+			for _, frag := range []string{
+				"Claude tokens are the last resort",
+				"`local-agent` (skill)",
+				"`free-ask`",
+				"If free-ask exits 75 or local-agent fails, that still counts as tried.",
+			} {
+				if !strings.Contains(d.Reason, frag) {
+					t.Errorf("reason missing fragment %q", frag)
+				}
+			}
+		})
+	}
+}
