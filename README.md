@@ -6,11 +6,51 @@ hooks that enforce it, and telemetry that shows whether delegating actually save
 Claude Code (CLI, desktop, VS Code) stays the supervisor. `qm` extends it through hooks,
 an MCP server and local files; it does not replace it.
 
-Status: early development. See `AGENTS.md` for build commands.
+Status: pre-1.0. Policy and flag formats may change.
+
+## Install
+
+Requires Go 1.25. Builds are static (`CGO_ENABLED=0`).
 
     make build      # -> build/qm
-    make test
+    make install    # copy to ~/.local/bin
+
+## Use
+
+    qm policy check      # validate ~/.config/quartermaster/ladder.toml
+    qm auth set NAME     # store a backend credential (0600 file)
+    qm delegate          # run a stdin prompt down the tier ladder
+    qm mcp               # serve the delegate tool over MCP stdio
+    qm stats             # delegation report
+    qm doctor            # check installed hooks
+
+Hooks edit `settings.json`, always reversibly:
+
+    qm install --dry-run   # show changes, write nothing
+    qm install
+    qm uninstall           # removes only what qm installed, keeping your other edits
+
+Installed hooks:
+
+- `pretool-agent`: deny a subagent spawn until the required cheaper tiers were tried
+- `pretool-bash`: deny shell file I/O that a built-in tool handles
+- `pretool-file`: checkpoint on large Read/Edit/Write
+- `pretool-edit`: inject per-language rules once per session
+- `posttool`: record delegation and token usage
+
+Hooks fail open: an internal error exits 0 with no output, so a qm bug never blocks a session.
+Hooks never write inside your repo; state lives in XDG directories.
+
+`qm inventory` lists skills, agents, plugins, MCP servers and hooks. `qm lint context` checks
+CLAUDE.md/AGENTS.md files against a size budget. `qm batch` runs a Python script on a free
+Kaggle kernel.
+
+## Development
+
+See `AGENTS.md`.
+
+    make test && make vet
 
 ## License
 
-TBD.
+MIT. See `LICENSE`.
