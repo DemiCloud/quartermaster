@@ -99,9 +99,17 @@ func (m Markers) fresh(name string, window time.Duration) bool {
 // LadderCheck enforces the local/free ladder before an Agent spawn.
 // It returns nil to allow, or a Decision denying the spawn.
 func LadderCheck(in Input, m Markers) *Decision {
+	d, _ := LadderDecide(in, m)
+	return d
+}
+
+// LadderDecide is LadderCheck that also reports a bypass: the spawn was
+// allowed only because a required tier was excused by its skip marker, not
+// because it was tried. Exempt agents are never a bypass.
+func LadderDecide(in Input, m Markers) (d *Decision, bypassed bool) {
 	if in.ToolInput != nil {
 		if st, ok := in.ToolInput["subagent_type"].(string); ok && m.exempt(st) {
-			return nil
+			return nil, false
 		}
 	}
 	var status []string
@@ -110,16 +118,19 @@ func LadderCheck(in Input, m Markers) *Decision {
 		n := 0
 		if m.satisfied(r) {
 			n = 1
+			if !m.fresh(r.Name, orDefault(r.Window, 30*time.Minute)) {
+				bypassed = true
+			}
 		} else {
 			ok = false
 		}
 		status = append(status, fmt.Sprintf("%s=%d", r.Name, n))
 	}
 	if ok {
-		return nil
+		return nil, bypassed
 	}
 	reason := fmt.Sprintf(
 		"Ladder check (%s). Claude tokens are the last resort. Actually run each required tier with 0 above on this task or a slice of it (no secrets/personal data/genuinely private-repo code to public-only backends), then re-spawn. Typing a reason does not unlock this; only a real recent run does. If a tier fails or is rate-limited, that still counts as tried.",
 		strings.Join(status, ", "))
-	return &Decision{Reason: reason}
+	return &Decision{Reason: reason}, false
 }

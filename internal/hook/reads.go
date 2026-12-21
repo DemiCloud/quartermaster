@@ -61,9 +61,17 @@ func strField(m map[string]any, k string) string {
 // cwd/.scratch/ladder-ack is fresh and holds a real reason. Subagents and
 // paths under /.scratch/ or /.claude/ are never gated. nil means allow.
 func ReadsCheck(in Input, c Reads) *Decision {
+	d, _ := ReadsDecide(in, c)
+	return d
+}
+
+// ReadsDecide is ReadsCheck that also reports a bypass: a fresh ladder-ack
+// let through a call that would otherwise have been denied. The read history
+// is recorded even while an ack is fresh.
+func ReadsDecide(in Input, c Reads) (d *Decision, bypassed bool) {
 	path := in.FilePath()
 	if in.AgentID != "" || strings.Contains(path, "/.scratch/") || strings.Contains(path, "/.claude/") {
-		return nil
+		return nil, false
 	}
 	now := c.Now
 	if now.IsZero() {
@@ -74,9 +82,10 @@ func ReadsCheck(in Input, c Reads) *Decision {
 		cwd = "."
 	}
 	ack := filepath.Join(cwd, ".scratch", "ladder-ack")
+	acked := false
 	if fi, err := os.Stat(ack); err == nil && now.Sub(fi.ModTime()) < orDefault(c.AckWindow, 30*time.Minute) {
 		if b, err := os.ReadFile(ack); err == nil && len(strings.TrimSpace(string(b))) >= 15 {
-			return nil
+			acked = true
 		}
 	}
 
@@ -95,13 +104,16 @@ func ReadsCheck(in Input, c Reads) *Decision {
 		}
 	}
 	if why == "" {
-		return nil
+		return nil, false
+	}
+	if acked {
+		return nil, true
 	}
 	return &Decision{Reason: "Ladder checkpoint (" + why + "). " +
 		"Write one line per rung (local, free-ask, scout/Haiku, worker/Sonnet) and delegate at the first suitable one; " +
 		"screenshots and code are not exceptions (scout can Read images). " +
 		"If every cheaper rung is truly unsuitable, write real reasons to .scratch/ladder-ack " +
-		"(e.g. echo 'local: X; free: Y; haiku: Z' > .scratch/ladder-ack) and retry."}
+		"(e.g. echo 'local: X; free: Y; haiku: Z' > .scratch/ladder-ack) and retry."}, false
 }
 
 func orInt(n, def int) int {

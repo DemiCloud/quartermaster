@@ -67,7 +67,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	answered := make(map[string]string) // id -> tier that answered
 	final := make(map[string]string)    // id -> outcome
 	runs, escRuns := make(map[string]bool), make(map[string]bool)
-	type hookStat struct{ deny, errs int }
+	type hookStat struct{ deny, bypass, errs int }
 	hooks := make(map[string]*hookStat)
 	for _, e := range ev {
 		if e.Hook != "" {
@@ -79,6 +79,8 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 			switch e.Verdict {
 			case dlog.Deny:
 				h.deny++
+			case dlog.Bypass:
+				h.bypass++
 			case dlog.Error:
 				h.errs++
 			}
@@ -269,9 +271,10 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 
 	if len(hooks) > 0 {
 		b.WriteString("\n")
-		fmt.Fprintf(&b, "%-14s%8s%8s\n", "hook", "denied", "errors")
+		fmt.Fprintf(&b, "%-14s%8s%9s%8s\n", "hook", "denied", "bypassed", "errors")
 		for _, name := range sortedKeys(hooks) {
-			fmt.Fprintf(&b, "%-14s%8d%8d\n", name, hooks[name].deny, hooks[name].errs)
+			h := hooks[name]
+			fmt.Fprintf(&b, "%-14s%8d%9d%8d\n", name, h.deny, h.bypass, h.errs)
 		}
 	}
 

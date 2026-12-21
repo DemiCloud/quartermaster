@@ -189,3 +189,30 @@ func TestHookTelemetry(t *testing.T) {
 		}
 	})
 }
+
+func TestHookBypassLogged(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log.jsonl")
+	t.Setenv("QM_LOG", log)
+	t.Setenv("HOME", dir)
+	t.Setenv("QM_POLICY", filepath.Join(dir, "none.toml"))
+	tests := []struct {
+		name, cmd string
+		want      string
+	}{
+		{"comment bypass", "cat x.txt # builtin-insufficient: need raw bytes here", `"hook":"pretool-bash","verdict":"bypass"`},
+		{"clean command", "ls -la", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			os.Remove(log)
+			in := `{"tool_name":"Bash","tool_input":{"command":"` + tc.cmd + `"}}`
+			var out, errw bytes.Buffer
+			run([]string{"hook", "pretool-bash"}, strings.NewReader(in), &out, &errw)
+			b, _ := os.ReadFile(log)
+			if tc.want == "" && len(b) != 0 || !strings.Contains(string(b), tc.want) {
+				t.Fatalf("log %q, want %q", b, tc.want)
+			}
+		})
+	}
+}

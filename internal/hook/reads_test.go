@@ -140,3 +140,26 @@ func TestReadsCheckAck(t *testing.T) {
 		t.Fatal("stale ack should not unlock")
 	}
 }
+
+func TestReadsDecideAckBypass(t *testing.T) {
+	dir := t.TempDir()
+	long := strings.Repeat("line\n", 30)
+	in := Input{ToolName: "Write", CWD: dir, ToolInput: map[string]any{"file_path": filepath.Join(dir, "a.go"), "content": long}}
+	c := Reads{StateDir: filepath.Join(dir, "state")}
+	if d, b := ReadsDecide(in, c); d == nil || b {
+		t.Fatalf("no ack: want deny, got %v bypass=%v", d, b)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".scratch"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".scratch", "ladder-ack"), []byte("local: x; free: y; haiku: z"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d, b := ReadsDecide(in, c); d != nil || !b {
+		t.Fatalf("ack: want bypass, got %v bypass=%v", d, b)
+	}
+	small := Input{ToolName: "Write", CWD: dir, ToolInput: map[string]any{"file_path": filepath.Join(dir, "b.go"), "content": "x"}}
+	if d, b := ReadsDecide(small, c); d != nil || b {
+		t.Fatalf("small write under ack: want plain allow, got %v bypass=%v", d, b)
+	}
+}
