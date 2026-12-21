@@ -143,3 +143,80 @@ func TestDelegateExhaustedLogsEscalation(t *testing.T) {
 		t.Fatalf("log = %+v", ev)
 	}
 }
+
+func TestDelegateLogsSkipsAndSharesID(t *testing.T) {
+	var pub, loc int
+	ps := fakeServer(t, 200, "public", &pub)
+	ls := fakeServer(t, 200, "local", &loc)
+	d := newDispatcher(t, be("pub", "llamacpp", ps.URL, true)+
+		"[[backend]]\nname = \"c\"\nclass = \"claude\"\nmodel = \"haiku\"\n"+be("loc", "llamacpp", ls.URL, false)+
+		"[[tier]]\nname = \"t\"\nbackends = [\"pub\", \"c\", \"loc\"]\n")
+	_, id, err := d.exec(context.Background(), "p", delegateOpts{Private: true}, &bytes.Buffer{})
+	if err != nil || id == "" {
+		t.Fatalf("id=%q err=%v", id, err)
+	}
+	ev, _ := dlog.ReadAll(d.logPath)
+	want := []struct{ agent, skipped string }{{"pub", "public_only"}, {"c", "unsupported"}, {"loc", ""}}
+	if len(ev) != len(want) {
+		t.Fatalf("log = %+v", ev)
+	}
+	for i, w := range want {
+		if ev[i].ID != id || ev[i].Tier != "t" || ev[i].Agent != w.agent || ev[i].Skipped != w.skipped {
+			t.Errorf("event %d = %+v, want %+v with id %s", i, ev[i], w, id)
+		}
+	}
+}
+
+func TestDelegateMissingCredentialIsASkip(t *testing.T) {
+	var h int
+	s := fakeServer(t, 200, "x", &h)
+	d := newDispatcher(t, "[[backend]]\nname = \"a\"\nclass = \"llamacpp\"\nurl = \""+s.URL+"\"\nmodel = \"m\"\ncredential = \"store:nokey\"\n"+
+		"[[tier]]\nname = \"t\"\nbackends = [\"a\"]\n")
+	if _, err := d.run(context.Background(), "p", delegateOpts{}, &bytes.Buffer{}); err == nil || h != 0 {
+		t.Fatalf("err=%v hits=%d", err, h)
+	}
+	ev, _ := dlog.ReadAll(d.logPath)
+	if len(ev) != 2 || ev[0].Skipped != "credential" || ev[0].Failed() || !ev[1].Escalated || ev[1].Tier != "t" || ev[0].ID != ev[1].ID {
+		t.Fatalf("log = %+v", ev)
+	}
+}
+
+func TestSkipsDoNotCountAsUsage(t *testing.T) {
+	var ha, hb int
+	a := fakeServer(t, 200, "A", &ha)
+	b := fakeServer(t, 200, "B", &hb)
+	d := newDispatcher(t, be("a", "llamacpp", a.URL, true)+be("b", "llamacpp", b.URL, false)+
+		"[[tier]]\nname = \"t\"\nspread = \"least-used-today\"\nbackends = [\"a\", \"b\"]\n")
+	for i := 0; i < 2; i++ { // private: a is skipped each time, b answers
+		if text, err := d.run(context.Background(), "p", delegateOpts{Private: true}, &bytes.Buffer{}); err != nil || text != "B" {
+			t.Fatalf("text=%q err=%v", text, err)
+		}
+	}
+	if text, _ := d.run(context.Background(), "p", delegateOpts{}, &bytes.Buffer{}); text != "A" {
+		t.Fatalf("a was skipped, not used: want it first, got %q", text)
+	}
+}
+
+func TestRecordOutcome(t *testing.T) {
+	var h int
+	s := fakeServer(t, 200, "x", &h)
+	d := newDispatcher(t, be("a", "llamacpp", s.URL, false)+"[[tier]]\nname = \"t\"\nbackends = [\"a\"]\n")
+	_, id, _ := d.exec(context.Background(), "p", delegateOpts{}, &bytes.Buffer{})
+	for _, tc := range []struct {
+		id, outcome string
+		ok          bool
+	}{
+		{id, "accepted", true},
+		{id, "rejected", true}, // later report overrides
+		{id, "great", false},
+		{"nope", "accepted", false},
+	} {
+		if err := recordOutcome(d.logPath, tc.id, tc.outcome); (err == nil) != tc.ok {
+			t.Errorf("recordOutcome(%q,%q) err=%v", tc.id, tc.outcome, err)
+		}
+	}
+	ev, _ := dlog.ReadAll(d.logPath)
+	if n := len(ev); n != 3 || ev[2].Outcome != "rejected" || ev[2].ID != id {
+		t.Fatalf("log = %+v", ev)
+	}
+}

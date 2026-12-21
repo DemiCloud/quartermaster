@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/version"
 )
 
@@ -15,6 +16,9 @@ const mcpProtocol = "2025-06-18"
 
 const delegateDesc = "Run a prompt down the qm tier ladder (local model, free APIs, cheaper Claude) and return the first answer. " +
 	"Set private=false only when the prompt holds no secrets or personal data; the default skips public-only backends."
+
+const outcomeDesc = "After using a delegate result, report how it turned out: accepted (used as is), reworked (needed fixing) or rejected (discarded). " +
+	"qm stats uses this to measure each tier."
 
 type rpcReq struct {
 	ID     json.RawMessage `json:"id"`
@@ -106,6 +110,17 @@ func (s mcpServer) handle(req rpcReq) rpcResp {
 				},
 				"required": []string{"prompt"},
 			},
+		}, map[string]any{
+			"name":        "delegate_outcome",
+			"description": outcomeDesc,
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"id":      map[string]any{"type": "string", "description": "the delegation id returned by delegate"},
+					"outcome": map[string]any{"type": "string", "enum": []string{dlog.Accepted, dlog.Reworked, dlog.Rejected}},
+				},
+				"required": []string{"id", "outcome"},
+			},
 		}}}
 	case "tools/call":
 		r.Result, r.Error = s.call(req.Params)
@@ -122,33 +137,43 @@ func (s mcpServer) call(params json.RawMessage) (any, *rpcErr) {
 			Prompt  string `json:"prompt"`
 			Tier    string `json:"tier"`
 			Private *bool  `json:"private"`
+			ID      string `json:"id"`
+			Outcome string `json:"outcome"`
 		} `json:"arguments"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, &rpcErr{-32602, "invalid params"}
 	}
-	if p.Name != "delegate" {
+	if p.Name != "delegate" && p.Name != "delegate_outcome" {
 		return nil, &rpcErr{-32602, "unknown tool: " + p.Name}
 	}
-	if p.Args.Prompt == "" {
+	if p.Name == "delegate" && p.Args.Prompt == "" {
 		return toolResult("prompt is required", true), nil
 	}
 	d, err := s.d()
 	if err != nil {
 		return toolResult(err.Error(), true), nil
 	}
+	if p.Name == "delegate_outcome" {
+		if err := recordOutcome(d.logPath, p.Args.ID, p.Args.Outcome); err != nil {
+			return toolResult(err.Error(), true), nil
+		}
+		return toolResult("recorded", false), nil
+	}
 	private := p.Args.Private == nil || *p.Args.Private
 	var diag bytes.Buffer
-	text, err := d.run(context.Background(), p.Args.Prompt, delegateOpts{Tier: p.Args.Tier, Private: private}, &diag)
+	text, id, err := d.exec(context.Background(), p.Args.Prompt, delegateOpts{Tier: p.Args.Tier, Private: private}, &diag)
 	if err != nil {
 		return toolResult(diag.String()+"qm: "+err.Error(), true), nil
 	}
-	return toolResult(text, false), nil
+	return toolResult(text, false, "delegation id: "+id), nil
 }
 
-func toolResult(text string, isErr bool) map[string]any {
-	return map[string]any{
-		"content": []any{map[string]any{"type": "text", "text": text}},
-		"isError": isErr,
+// toolResult builds a text result; extra strings become further text blocks.
+func toolResult(text string, isErr bool, extra ...string) map[string]any {
+	content := []any{map[string]any{"type": "text", "text": text}}
+	for _, x := range extra {
+		content = append(content, map[string]any{"type": "text", "text": x})
 	}
+	return map[string]any{"content": content, "isError": isErr}
 }

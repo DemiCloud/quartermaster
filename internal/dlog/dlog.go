@@ -23,8 +23,30 @@ type Event struct {
 	Tout      int64   `json:"tout,omitempty"`
 	Total     int64   `json:"total,omitempty"`
 	Secs      float64 `json:"secs,omitempty"`
-	Skipped   string  `json:"skipped,omitempty"` // free-ask cooldown skip reason
+	Skipped   string  `json:"skipped,omitempty"` // why a backend was passed over: cooldown, public_only, unsupported, credential
 	Escalated bool    `json:"escalated,omitempty"`
+	ID        string  `json:"id,omitempty"`      // delegation id shared by every event of one run
+	Outcome   string  `json:"outcome,omitempty"` // accepted, reworked or rejected; reported after the fact
+}
+
+// Outcomes a caller may report for a delegation.
+const (
+	Accepted = "accepted"
+	Reworked = "reworked"
+	Rejected = "rejected"
+)
+
+// ValidOutcome reports whether s is one of the reportable outcomes.
+func ValidOutcome(s string) bool { return s == Accepted || s == Reworked || s == Rejected }
+
+// HasID reports whether ev holds a delegation run with this id.
+func HasID(ev []Event, id string) bool {
+	for _, e := range ev {
+		if e.ID == id && e.Outcome == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // Failed reports whether the event explicitly recorded a failure.
