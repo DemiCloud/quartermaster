@@ -15,7 +15,8 @@ import (
 const mcpProtocol = "2025-06-18"
 
 const delegateDesc = "Run a prompt down the qm tier ladder (local model, free APIs, cheaper Claude) and return the first answer. " +
-	"Set private=false only when the prompt holds no secrets or personal data; the default skips public-only backends."
+	"Set private=false only when the prompt holds no secrets or personal data; the default skips public-only backends. " +
+	"The result's second block is a delegation id: after using the answer, call delegate_outcome with it."
 
 const outcomeDesc = "After using a delegate result, report how it turned out: accepted (used as is), reworked (needed fixing) or rejected (discarded). " +
 	"qm stats uses this to measure each tier."
