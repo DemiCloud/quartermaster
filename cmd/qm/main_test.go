@@ -11,7 +11,7 @@ import (
 func TestRun(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("QM_LOG", filepath.Join(dir, "log.jsonl"))
-	t.Setenv("HOME", dir) // empty marker dir: ladder must deny
+	t.Setenv("HOME", dir)                                  // empty marker dir: ladder must deny
 	t.Setenv("QM_POLICY", filepath.Join(dir, "none.toml")) // defaults, not the user's real policy
 
 	tests := []struct {
