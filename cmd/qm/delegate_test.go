@@ -130,3 +130,16 @@ func TestDelegateCLI(t *testing.T) {
 		t.Fatalf("empty stdin: %d %q", code, e)
 	}
 }
+
+func TestDelegateExhaustedLogsEscalation(t *testing.T) {
+	var h int
+	s := fakeServer(t, 500, "", &h)
+	d := newDispatcher(t, be("a", "llamacpp", s.URL, false)+"[[tier]]\nname = \"t\"\nbackends = [\"a\"]\n")
+	if _, err := d.run(context.Background(), "p", delegateOpts{}, &bytes.Buffer{}); err == nil {
+		t.Fatal("want error")
+	}
+	ev, _ := dlog.ReadAll(d.logPath)
+	if n := len(ev); n != 2 || !ev[1].Escalated {
+		t.Fatalf("log = %+v", ev)
+	}
+}

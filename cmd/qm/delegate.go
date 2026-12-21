@@ -90,6 +90,8 @@ func (d dispatcher) run(ctx context.Context, prompt string, o delegateOpts, errw
 			return text, nil
 		}
 	}
+	cwd, _ := os.Getwd()
+	_ = dlog.Append(d.logPath, dlog.Event{TS: d.now().Unix(), Tier: "free-ask", CWD: filepath.Base(cwd), Escalated: true})
 	return "", errors.New("no eligible backend answered")
 }
 
