@@ -39,6 +39,7 @@ func stateDefault() string {
 func installOps(bin string) []install.Op {
 	return []install.Op{
 		{Event: "PreToolUse", Matcher: "Agent", Command: bin + " hook pretool-agent"},
+		{Event: "PreToolUse", Matcher: "Edit|Write", Command: bin + " hook pretool-edit"},
 		{Event: "PostToolUse", Matcher: "Agent|Bash", Command: bin + " hook posttool"},
 	}
 }
