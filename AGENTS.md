@@ -30,6 +30,7 @@ make clean
 ## Layout
 
 - `cmd/qm/main.go`: CLI dispatch (pflag); only place that wires packages together
+- `cmd/qm/delegate.go`: `qm delegate` dispatcher (walks tiers, logs attempts, touches markers)
 - `internal/dlog`: delegation event log (JSONL, append-only)
 - `internal/stats`: report over the log
 - `internal/policy`: ladder.toml loader (strict; unknown keys error)
