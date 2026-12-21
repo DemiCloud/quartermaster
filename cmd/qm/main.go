@@ -25,6 +25,8 @@ commands:
   hook pretool-agent   PreToolUse ladder check (stdin JSON)
   hook posttool        PostToolUse usage recorder (stdin JSON)
   hook pretool-edit    PreToolUse per-language rules (stdin JSON)
+  hook pretool-bash    PreToolUse deny shell file I/O (stdin JSON)
+  hook pretool-file    PreToolUse Read/Edit/Write checkpoint (stdin JSON)
   rules list|add|edit  manage per-language rules
   lint context         check CLAUDE.md/AGENTS.md size and duplicate lines
   delegate             run stdin prompt down the tier ladder
@@ -124,6 +126,14 @@ func runHook(args []string, in io.Reader, out io.Writer) int {
 	switch args[0] {
 	case "pretool-agent":
 		if d := hook.LadderCheck(inp, markers()); d != nil {
+			out.Write(d.JSON())
+		}
+	case "pretool-bash":
+		if d := hook.BuiltinCheck(inp.Command()); d != nil {
+			out.Write(d.JSON())
+		}
+	case "pretool-file":
+		if d := hook.ReadsCheck(inp, hook.Reads{StateDir: filepath.Join(stateDefault(), "ladder-reads")}); d != nil {
 			out.Write(d.JSON())
 		}
 	case "pretool-edit":

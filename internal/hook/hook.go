@@ -12,7 +12,14 @@ type Input struct {
 	ToolResponse any            `json:"tool_response"`
 	CWD          string         `json:"cwd"`
 	AgentType    string         `json:"agent_type"`
+	AgentID      string         `json:"agent_id"`
 	SessionID    string         `json:"session_id"`
+}
+
+// Command returns tool_input.command, or "" if absent.
+func (i Input) Command() string {
+	s, _ := i.ToolInput["command"].(string)
+	return s
 }
 
 // FilePath returns tool_input.file_path, or "" if absent.
