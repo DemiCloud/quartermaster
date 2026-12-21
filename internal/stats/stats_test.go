@@ -193,3 +193,21 @@ func TestRenderOutcomesSkipsAndNet(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderHookEvents(t *testing.T) {
+	ev := append(sampleEvents(),
+		dlog.Event{TS: 9, Hook: "pretool-bash", Verdict: dlog.Deny},
+		dlog.Event{TS: 10, Hook: "pretool-bash", Verdict: dlog.Deny},
+		dlog.Event{TS: 11, Hook: "pretool-bash", Verdict: dlog.Error, Err: "parse input: EOF"},
+		dlog.Event{TS: 12, Hook: "posttool", Verdict: dlog.Error, Err: "record: x"},
+	)
+	var b strings.Builder
+	Render(&b, ev, false, testOpts)
+	got := b.String()
+	if !strings.Contains(got, "hook            denied  errors\nposttool             0       1\npretool-bash         2       1\n") {
+		t.Fatalf("hook table missing:\n%s", got)
+	}
+	if !strings.Contains(got, tierTable) {
+		t.Fatalf("hook events leaked into tier table:\n%s", got)
+	}
+}

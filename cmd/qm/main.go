@@ -115,35 +115,55 @@ func runStats(args []string, out, errw io.Writer) int {
 }
 
 // runHook fails open: any error exits 0 with no output.
-func runHook(args []string, in io.Reader, out io.Writer) int {
+func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 	if len(args) == 0 {
 		return 0
 	}
+	name := args[0]
+	defer func() {
+		if r := recover(); r != nil {
+			hookEvent(name, dlog.Error, fmt.Sprint("panic: ", r))
+			rc = 0
+		}
+	}()
 	inp, err := hook.ParseInput(in)
 	if err != nil {
+		hookEvent(name, dlog.Error, "parse input: "+err.Error())
 		return 0
 	}
-	switch args[0] {
+	deny := func(d *hook.Decision) {
+		if d != nil {
+			hookEvent(name, dlog.Deny, "")
+			out.Write(d.JSON())
+		}
+	}
+	switch name {
 	case "pretool-agent":
-		if d := hook.LadderCheck(inp, markers()); d != nil {
-			out.Write(d.JSON())
-		}
+		deny(hook.LadderCheck(inp, markers()))
 	case "pretool-bash":
-		if d := hook.BuiltinCheck(inp.Command()); d != nil {
-			out.Write(d.JSON())
-		}
+		deny(hook.BuiltinCheck(inp.Command()))
 	case "pretool-file":
-		if d := hook.ReadsCheck(inp, hook.Reads{StateDir: filepath.Join(stateDefault(), "ladder-reads")}); d != nil {
-			out.Write(d.JSON())
-		}
+		deny(hook.ReadsCheck(inp, hook.Reads{StateDir: filepath.Join(stateDefault(), "ladder-reads")}))
 	case "pretool-edit":
 		if t := editRules(inp); t != "" {
 			out.Write(hook.ContextJSON(t))
 		}
 	case "posttool":
-		_ = hook.Record(inp, dlog.DefaultPath())
+		if err := hook.Record(inp, dlog.DefaultPath()); err != nil {
+			hookEvent(name, dlog.Error, "record: "+err.Error())
+		}
 	}
 	return 0
+}
+
+// hookEvent logs a hook deny or error, best-effort: a failed write is dropped
+// so telemetry can never break a hook. Err is truncated and never carries
+// tool input.
+func hookEvent(name, verdict, msg string) {
+	if len(msg) > 200 {
+		msg = msg[:200]
+	}
+	_ = dlog.Append(dlog.DefaultPath(), dlog.Event{Hook: name, Verdict: verdict, Err: msg})
 }
 
 // editRules returns the rule text for the file being edited, once per
