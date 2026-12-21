@@ -48,8 +48,8 @@ const sample = `{
 `
 
 var ops = []Op{
-	{Event: "PreToolUse", Matcher: "Agent", Command: "qm hook pretool-agent", Replaces: "~/.claude/hooks/ladder-check.py"},
-	{Event: "PostToolUse", Matcher: "Agent|Bash", Command: "qm hook posttool", Replaces: "~/.claude/hooks/delegation-log.py"},
+	{Event: "PreToolUse", Matcher: "Agent", Command: "qm hook pretool-agent"},
+	{Event: "PostToolUse", Matcher: "Agent|Bash", Command: "qm hook posttool"},
 	{Event: "SubagentStop", Matcher: "", Command: "qm hook subagent-stop"},
 }
 
@@ -90,8 +90,8 @@ func TestInstallUninstallRoundTrip(t *testing.T) {
 			t.Fatalf("missing %q in\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "ladder-check.py") || strings.Contains(got, "delegation-log.py") {
-		t.Fatal("legacy hooks should be replaced")
+	if !strings.Contains(got, "ladder-check.py") || !strings.Contains(got, "delegation-log.py") {
+		t.Fatal("foreign hooks must be left alone")
 	}
 	if !strings.Contains(got, "prefer-builtin-tools.py") {
 		t.Fatal("untouched hook lost")

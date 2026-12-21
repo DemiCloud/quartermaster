@@ -13,22 +13,20 @@ import (
 	"time"
 )
 
-// Op is one hook to install. Replaces, if set, names a legacy hook command in
-// the same event and matcher that qm takes over (restored on uninstall).
+// Op is one hook to add.
 type Op struct {
-	Event, Matcher, Command, Replaces string
+	Event, Matcher, Command string
 }
 
 // Entry records one installed hook.
 type Entry struct {
-	Event        string  `json:"event"`
-	Matcher      string  `json:"matcher"`
-	Command      string  `json:"command"`
-	Hash         string  `json:"hash"`            // of the hook object as installed
-	Prior        *string `json:"prior,omitempty"` // hook object that was replaced
-	Index        int     `json:"index"`           // position within the group's hooks
-	CreatedGroup bool    `json:"created_group,omitempty"`
-	CreatedEvent bool    `json:"created_event,omitempty"`
+	Event        string `json:"event"`
+	Matcher      string `json:"matcher"`
+	Command      string `json:"command"`
+	Hash         string `json:"hash"`  // of the hook object as installed
+	Index        int    `json:"index"` // position within the group's hooks
+	CreatedGroup bool   `json:"created_group,omitempty"`
+	CreatedEvent bool   `json:"created_event,omitempty"`
 }
 
 // Manifest is what qm knows about its own changes.
@@ -182,19 +180,9 @@ func Install(settingsPath, stateDir string, ops []Op, now time.Time, dry bool) (
 			return nil, fmt.Errorf("%s/%q: %s is already present and not owned by qm", op.Event, op.Matcher, op.Command)
 		}
 		h := hookNode(op.Command)
-		if i := indexOfCommand(hl, op.Replaces); op.Replaces != "" && i >= 0 {
-			p := string(hl.Items[i].Marshal())
-			e.Prior, e.Index = &p, i
-			hl.Items[i] = h
-			res.Changes = append(res.Changes, fmt.Sprintf("replace %s with %s (%s %q)", op.Replaces, op.Command, op.Event, op.Matcher))
-		} else {
-			e.Index = len(hl.Items)
-			hl.Items = append(hl.Items, h)
-			res.Changes = append(res.Changes, fmt.Sprintf("add %s (%s %q)", op.Command, op.Event, op.Matcher))
-			if op.Replaces != "" {
-				res.Notes = append(res.Notes, fmt.Sprintf("legacy hook %s not found; added without replacing", op.Replaces))
-			}
-		}
+		e.Index = len(hl.Items)
+		hl.Items = append(hl.Items, h)
+		res.Changes = append(res.Changes, fmt.Sprintf("add %s (%s %q)", op.Command, op.Event, op.Matcher))
 		e.Hash = hashNode(h)
 		m.Entries = append(m.Entries, e)
 	}
@@ -260,17 +248,8 @@ func Uninstall(settingsPath, stateDir string, dry bool) (*Result, error) {
 			res.Notes = append(res.Notes, fmt.Sprintf("%s was modified since install; left in place (%s %q)", e.Command, e.Event, e.Matcher))
 			continue
 		}
-		if e.Prior != nil {
-			p, err := ParseNode([]byte(*e.Prior))
-			if err != nil {
-				return nil, fmt.Errorf("manifest prior for %s: %w", e.Command, err)
-			}
-			hl.Items[idx] = p
-			res.Changes = append(res.Changes, fmt.Sprintf("restore %s (%s %q)", hookCommand(p), e.Event, e.Matcher))
-		} else {
-			hl.Items = append(hl.Items[:idx], hl.Items[idx+1:]...)
-			res.Changes = append(res.Changes, fmt.Sprintf("remove %s (%s %q)", e.Command, e.Event, e.Matcher))
-		}
+		hl.Items = append(hl.Items[:idx], hl.Items[idx+1:]...)
+		res.Changes = append(res.Changes, fmt.Sprintf("remove %s (%s %q)", e.Command, e.Event, e.Matcher))
 		if e.CreatedGroup && len(hl.Items) == 0 {
 			for j, x := range groups.Items {
 				if x == g {
