@@ -1,0 +1,65 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestRun(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("QM_LOG", filepath.Join(dir, "log.jsonl"))
+	t.Setenv("HOME", dir) // empty marker dir: ladder must deny
+
+	tests := []struct {
+		name     string
+		args     []string
+		stdin    string
+		wantRC   int
+		wantOut  string
+		wantNone bool
+	}{
+		{"no args", nil, "", 2, "", true},
+		{"version", []string{"version"}, "", 0, "qm ", false},
+		{"bad subcommand", []string{"nope"}, "", 2, "", true},
+		{"hook garbage fails open", []string{"hook", "pretool-agent"}, "garbage", 0, "", true},
+		{"hook no sub fails open", []string{"hook"}, "{}", 0, "", true},
+		{"ladder denies", []string{"hook", "pretool-agent"},
+			`{"tool_name":"Agent","tool_input":{"subagent_type":"worker"}}`, 0, `"permissionDecision":"deny"`, false},
+		{"ladder exempt", []string{"hook", "pretool-agent"},
+			`{"tool_name":"Agent","tool_input":{"subagent_type":"web-fetch"}}`, 0, "", true},
+		{"stats empty log", []string{"stats"}, "", 0, "", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errw bytes.Buffer
+			rc := run(tc.args, strings.NewReader(tc.stdin), &out, &errw)
+			if rc != tc.wantRC {
+				t.Fatalf("rc=%d want %d (stderr %q)", rc, tc.wantRC, errw.String())
+			}
+			if tc.wantNone && out.Len() != 0 {
+				t.Fatalf("expected no stdout, got %q", out.String())
+			}
+			if !strings.Contains(out.String(), tc.wantOut) {
+				t.Fatalf("stdout %q missing %q", out.String(), tc.wantOut)
+			}
+		})
+	}
+}
+
+func TestPostToolRecords(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log.jsonl")
+	t.Setenv("QM_LOG", log)
+	in := `{"tool_name":"Agent","tool_input":{"subagent_type":"scout","model":"haiku"},"tool_response":{"totalTokens":42},"cwd":"/a/b"}`
+	var out, errw bytes.Buffer
+	if rc := run([]string{"hook", "posttool"}, strings.NewReader(in), &out, &errw); rc != 0 {
+		t.Fatalf("rc=%d", rc)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil || !strings.Contains(string(b), `"tier":"claude-sub"`) {
+		t.Fatalf("log not written: %v %q", err, b)
+	}
+}
