@@ -23,6 +23,7 @@ commands:
   hook pretool-agent   PreToolUse ladder check (stdin JSON)
   hook posttool        PostToolUse usage recorder (stdin JSON)
   delegate             run stdin prompt down the tier ladder
+  mcp                  serve the delegate tool over MCP stdio
   inventory            list skills, agents, plugins, MCP servers, hooks
   stats                delegation report
   policy check         validate ladder.toml
@@ -51,6 +52,8 @@ func run(args []string, in io.Reader, out, errw io.Writer) int {
 		return 0
 	case "delegate":
 		return runDelegate(args[1:], in, out, errw)
+	case "mcp":
+		return runMCP(args[1:], in, out, errw)
 	case "inventory":
 		return runInventory(args[1:], out, errw)
 	case "stats":
