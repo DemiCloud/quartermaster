@@ -130,6 +130,21 @@ func (d dispatcher) try(ctx context.Context, tier string, b policy.Backend, prom
 	return res.Text, nil
 }
 
+// defaultDispatcher loads the user's policy and wires the real stores.
+func defaultDispatcher() (dispatcher, error) {
+	p, err := policy.Load(policy.DefaultPath())
+	if err != nil {
+		return dispatcher{}, err
+	}
+	return dispatcher{
+		pol:       p,
+		store:     cred.Store{Path: cred.DefaultPath()},
+		logPath:   dlog.DefaultPath(),
+		markerDir: hook.DefaultMarkerDir(),
+		now:       time.Now,
+	}, nil
+}
+
 func runDelegate(args []string, in io.Reader, out, errw io.Writer) int {
 	fs := pflag.NewFlagSet("delegate", pflag.ContinueOnError)
 	fs.SetOutput(errw)
@@ -151,17 +166,10 @@ func runDelegate(args []string, in io.Reader, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "qm: no prompt on stdin")
 		return 2
 	}
-	p, err := policy.Load(policy.DefaultPath())
+	d, err := defaultDispatcher()
 	if err != nil {
 		fmt.Fprintln(errw, "qm:", err)
 		return 1
-	}
-	d := dispatcher{
-		pol:       p,
-		store:     cred.Store{Path: cred.DefaultPath()},
-		logPath:   dlog.DefaultPath(),
-		markerDir: hook.DefaultMarkerDir(),
-		now:       time.Now,
 	}
 	text, err := d.run(context.Background(), string(prompt), delegateOpts{Tier: *tier, Private: *private}, errw)
 	if err != nil {
