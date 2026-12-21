@@ -26,6 +26,7 @@ commands:
   hook posttool        PostToolUse usage recorder (stdin JSON)
   hook pretool-edit    PreToolUse per-language rules (stdin JSON)
   rules list|add|edit  manage per-language rules
+  lint context         check CLAUDE.md/AGENTS.md size and duplicate lines
   delegate             run stdin prompt down the tier ladder
   outcome              record a delegation's outcome (accepted|reworked|rejected)
   batch                run a Python script on a free Kaggle kernel
@@ -76,6 +77,8 @@ func run(args []string, in io.Reader, out, errw io.Writer) int {
 		return runPolicy(args[1:], out, errw)
 	case "rules":
 		return runRules(args[1:], out, errw)
+	case "lint":
+		return runLint(args[1:], out, errw)
 	case "hook":
 		return runHook(args[1:], in, out)
 	}
