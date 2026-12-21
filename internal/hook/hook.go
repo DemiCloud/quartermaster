@@ -12,6 +12,26 @@ type Input struct {
 	ToolResponse any            `json:"tool_response"`
 	CWD          string         `json:"cwd"`
 	AgentType    string         `json:"agent_type"`
+	SessionID    string         `json:"session_id"`
+}
+
+// FilePath returns tool_input.file_path, or "" if absent.
+func (i Input) FilePath() string {
+	s, _ := i.ToolInput["file_path"].(string)
+	return s
+}
+
+// ContextJSON renders PreToolUse output that adds text to the model's context.
+func ContextJSON(text string) []byte {
+	out := map[string]any{"hookSpecificOutput": map[string]any{
+		"hookEventName":     "PreToolUse",
+		"additionalContext": text,
+	}}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 // ParseInput decodes a hook Input from r.

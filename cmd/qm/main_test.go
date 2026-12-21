@@ -119,3 +119,35 @@ func TestMarkersCustomTiers(t *testing.T) {
 		t.Fatalf("stats options = %+v", o)
 	}
 }
+
+func TestEditRules(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("QM_RULES_DIR", dir)
+	t.Setenv("QM_STATE", t.TempDir())
+	var out, errw bytes.Buffer
+	if rc := run([]string{"rules", "add", "go", "*.go"}, nil, &out, &errw); rc != 0 {
+		t.Fatalf("add: rc=%d %s", rc, errw.String())
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "rules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "rules", "go.md"), []byte("- table-driven tests\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	in := `{"tool_name":"Edit","session_id":"s1","tool_input":{"file_path":"/x/a.go"}}`
+	out.Reset()
+	run([]string{"hook", "pretool-edit"}, strings.NewReader(in), &out, &errw)
+	if !strings.Contains(out.String(), "table-driven tests") {
+		t.Fatalf("first edit: %q", out.String())
+	}
+	out.Reset()
+	run([]string{"hook", "pretool-edit"}, strings.NewReader(in), &out, &errw)
+	if out.Len() != 0 {
+		t.Errorf("second edit should inject nothing: %q", out.String())
+	}
+	out.Reset()
+	run([]string{"rules", "list"}, nil, &out, &errw)
+	if !strings.Contains(out.String(), "go") || !strings.Contains(out.String(), "*.go") {
+		t.Errorf("list: %q", out.String())
+	}
+}

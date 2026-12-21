@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/spf13/pflag"
@@ -12,6 +13,7 @@ import (
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/hook"
 	"github.com/demicloud/quartermaster/internal/policy"
+	"github.com/demicloud/quartermaster/internal/rules"
 	"github.com/demicloud/quartermaster/internal/stats"
 	"github.com/demicloud/quartermaster/internal/version"
 )
@@ -22,6 +24,8 @@ usage: qm <command> [flags]
 commands:
   hook pretool-agent   PreToolUse ladder check (stdin JSON)
   hook posttool        PostToolUse usage recorder (stdin JSON)
+  hook pretool-edit    PreToolUse per-language rules (stdin JSON)
+  rules list|add|edit  manage per-language rules
   delegate             run stdin prompt down the tier ladder
   outcome              record a delegation's outcome (accepted|reworked|rejected)
   batch                run a Python script on a free Kaggle kernel
@@ -70,6 +74,8 @@ func run(args []string, in io.Reader, out, errw io.Writer) int {
 		return runAuth(args[1:], in, out, errw)
 	case "policy":
 		return runPolicy(args[1:], out, errw)
+	case "rules":
+		return runRules(args[1:], out, errw)
 	case "hook":
 		return runHook(args[1:], in, out)
 	}
@@ -117,10 +123,37 @@ func runHook(args []string, in io.Reader, out io.Writer) int {
 		if d := hook.LadderCheck(inp, markers()); d != nil {
 			out.Write(d.JSON())
 		}
+	case "pretool-edit":
+		if t := editRules(inp); t != "" {
+			out.Write(hook.ContextJSON(t))
+		}
 	case "posttool":
 		_ = hook.Record(inp, dlog.DefaultPath())
 	}
 	return 0
+}
+
+// editRules returns the rule text for the file being edited, once per
+// session per language; "" means inject nothing.
+func editRules(inp hook.Input) string {
+	path := inp.FilePath()
+	if path == "" {
+		return ""
+	}
+	dir := rules.Dir()
+	cfg, err := rules.Load(dir)
+	if err != nil {
+		return ""
+	}
+	lang := cfg.Match(path)
+	if lang == "" {
+		return ""
+	}
+	text := rules.Text(dir, lang)
+	if text == "" || rules.Seen(filepath.Join(stateDefault(), "rules-seen"), inp.SessionID, lang) {
+		return ""
+	}
+	return "Rules for " + lang + " files:\n" + text
 }
 
 // markers builds the ladder thresholds from the policy; a bad policy
