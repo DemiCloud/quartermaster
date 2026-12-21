@@ -14,7 +14,7 @@ rather than agreeing passively.
 make build     # -> build/qm
 make test && make vet
 make install   # copy build/qm to $(BINDIR), default ~/.local/bin
-make release   # multi-platform tarballs -> dist/
+make release   # multi-platform binaries + checksums.txt -> dist/
 make clean
 ```
 
