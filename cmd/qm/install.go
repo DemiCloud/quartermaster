@@ -32,11 +32,11 @@ func stateDefault() string {
 	return filepath.Join(home, ".local", "state", "quartermaster")
 }
 
-// installOps are the hooks qm takes over from the legacy Python scripts.
+// installOps are the hooks qm adds to settings.json.
 func installOps(bin string) []install.Op {
 	return []install.Op{
-		{Event: "PreToolUse", Matcher: "Agent", Command: bin + " hook pretool-agent", Replaces: "~/.claude/hooks/ladder-check.py"},
-		{Event: "PostToolUse", Matcher: "Agent|Bash", Command: bin + " hook posttool", Replaces: "~/.claude/hooks/delegation-log.py"},
+		{Event: "PreToolUse", Matcher: "Agent", Command: bin + " hook pretool-agent"},
+		{Event: "PostToolUse", Matcher: "Agent|Bash", Command: bin + " hook posttool"},
 	}
 }
 
