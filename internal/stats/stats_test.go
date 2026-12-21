@@ -200,11 +200,12 @@ func TestRenderHookEvents(t *testing.T) {
 		dlog.Event{TS: 10, Hook: "pretool-bash", Verdict: dlog.Deny},
 		dlog.Event{TS: 11, Hook: "pretool-bash", Verdict: dlog.Error, Err: "parse input: EOF"},
 		dlog.Event{TS: 12, Hook: "posttool", Verdict: dlog.Error, Err: "record: x"},
+		dlog.Event{TS: 13, Hook: "pretool-bash", Verdict: dlog.Bypass},
 	)
 	var b strings.Builder
 	Render(&b, ev, false, testOpts)
 	got := b.String()
-	if !strings.Contains(got, "hook            denied  errors\nposttool             0       1\npretool-bash         2       1\n") {
+	if !strings.Contains(got, "hook            denied bypassed  errors\nposttool             0        0       1\npretool-bash         2        1       1\n") {
 		t.Fatalf("hook table missing:\n%s", got)
 	}
 	if !strings.Contains(got, tierTable) {

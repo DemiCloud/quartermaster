@@ -28,14 +28,15 @@ type Event struct {
 	ID        string  `json:"id,omitempty"`      // delegation id shared by every event of one run
 	Outcome   string  `json:"outcome,omitempty"` // accepted, reworked or rejected; reported after the fact
 	Hook      string  `json:"hook,omitempty"`    // hook name (pretool-bash, ...); set only on hook events
-	Verdict   string  `json:"verdict,omitempty"` // deny or error; set only on hook events
+	Verdict   string  `json:"verdict,omitempty"` // deny, bypass or error; set only on hook events
 	Err       string  `json:"err,omitempty"`     // short error text for verdict error; never tool input
 }
 
-// Hook verdicts. Allows are not logged: they are the overwhelming majority.
+// Hook verdicts. Plain allows are not logged: they are the overwhelming majority.
 const (
-	Deny  = "deny"
-	Error = "error"
+	Deny   = "deny"
+	Error  = "error"
+	Bypass = "bypass" // allowed only via an escape hatch: builtin-insufficient comment, ladder-ack, skip marker
 )
 
 // Outcomes a caller may report for a delegation.

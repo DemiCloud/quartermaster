@@ -46,6 +46,13 @@ func writesFile(bare string) bool {
 // trailing "# builtin-insufficient: <reason>" comment (reason of 10+ chars)
 // allows the command. It returns nil to allow.
 func BuiltinCheck(cmd string) *Decision {
+	d, _ := BuiltinDecide(cmd)
+	return d
+}
+
+// BuiltinDecide is BuiltinCheck that also reports a bypass: the command would
+// have been denied but for its builtin-insufficient comment.
+func BuiltinDecide(cmd string) (d *Decision, bypassed bool) {
 	bare := quoted.ReplaceAllString(cmd, "''")
 	first := strings.TrimSpace(bare)
 	var reason string
@@ -67,10 +74,13 @@ func BuiltinCheck(cmd string) *Decision {
 	case findCmd.MatchString(first):
 		reason = "finding files: use the Glob tool"
 	}
-	if reason == "" || builtinWhy.MatchString(cmd) {
-		return nil
+	if reason == "" {
+		return nil, false
+	}
+	if builtinWhy.MatchString(cmd) {
+		return nil, true
 	}
 	return &Decision{Reason: "Blocked (" + reason + "). Use built-in tools (Read/Write/Edit/Grep/Glob) first. " +
 		"If they truly cannot do this, retry the same command with a trailing comment line: " +
-		"# builtin-insufficient: <specific reason, >=10 chars>"}
+		"# builtin-insufficient: <specific reason, >=10 chars>"}, false
 }

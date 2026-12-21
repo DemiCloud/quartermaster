@@ -131,19 +131,22 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 		hookEvent(name, dlog.Error, "parse input: "+err.Error())
 		return 0
 	}
-	deny := func(d *hook.Decision) {
-		if d != nil {
+	verdict := func(d *hook.Decision, bypassed bool) {
+		switch {
+		case d != nil:
 			hookEvent(name, dlog.Deny, "")
 			out.Write(d.JSON())
+		case bypassed:
+			hookEvent(name, dlog.Bypass, "")
 		}
 	}
 	switch name {
 	case "pretool-agent":
-		deny(hook.LadderCheck(inp, markers()))
+		verdict(hook.LadderDecide(inp, markers()))
 	case "pretool-bash":
-		deny(hook.BuiltinCheck(inp.Command()))
+		verdict(hook.BuiltinDecide(inp.Command()))
 	case "pretool-file":
-		deny(hook.ReadsCheck(inp, hook.Reads{StateDir: filepath.Join(stateDefault(), "ladder-reads")}))
+		verdict(hook.ReadsDecide(inp, hook.Reads{StateDir: filepath.Join(stateDefault(), "ladder-reads")}))
 	case "pretool-edit":
 		if t := editRules(inp); t != "" {
 			out.Write(hook.ContextJSON(t))

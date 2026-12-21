@@ -167,3 +167,24 @@ func TestLadderCheckCustomTiers(t *testing.T) {
 		t.Fatalf("no required tiers must allow: %s", d.Reason)
 	}
 }
+
+func TestLadderDecideBypass(t *testing.T) {
+	dir := t.TempDir()
+	m := Markers{Dir: dir, Required: []Requirement{{Name: "local"}}}
+	in := Input{ToolInput: map[string]any{"subagent_type": "worker"}}
+	if d, b := LadderDecide(in, m); d == nil || b {
+		t.Fatalf("no marker: want deny, got %v bypass=%v", d, b)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "skip-local"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d, b := LadderDecide(in, m); d != nil || !b {
+		t.Fatalf("skip marker: want bypass, got %v bypass=%v", d, b)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "local"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d, b := LadderDecide(in, m); d != nil || b {
+		t.Fatalf("tried: want plain allow, got %v bypass=%v", d, b)
+	}
+}
