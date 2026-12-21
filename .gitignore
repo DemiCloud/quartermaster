@@ -1,0 +1,33 @@
+# Local work, journals and the GitHub wiki checkout
+/.scratch/
+/.wiki/
+
+# Build artifacts
+/build/
+/qm
+/qm-ui
+
+# Release artifacts
+/dist/
+
+# Go binaries (cross-platform)
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binaries
+*.test
+
+# Coverage output
+*.out
+
+# Go workspace files
+go.work
+go.work.sum
+
+# Editor/OS junk
+*.swp
+*.swo
+.DS_Store
