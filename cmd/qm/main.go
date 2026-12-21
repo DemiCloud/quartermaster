@@ -24,6 +24,7 @@ commands:
   hook posttool        PostToolUse usage recorder (stdin JSON)
   delegate             run stdin prompt down the tier ladder
   outcome              record a delegation's outcome (accepted|reworked|rejected)
+  batch                run a Python script on a free Kaggle kernel
   mcp                  serve the delegate tools over MCP stdio
   inventory            list skills, agents, plugins, MCP servers, hooks
   stats                delegation report
@@ -55,6 +56,8 @@ func run(args []string, in io.Reader, out, errw io.Writer) int {
 		return runDelegate(args[1:], in, out, errw)
 	case "outcome":
 		return runOutcome(args[1:], out, errw)
+	case "batch":
+		return runBatch(args[1:], out, errw)
 	case "mcp":
 		return runMCP(args[1:], in, out, errw)
 	case "inventory":
