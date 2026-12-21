@@ -27,7 +27,16 @@ type Event struct {
 	Escalated bool    `json:"escalated,omitempty"`
 	ID        string  `json:"id,omitempty"`      // delegation id shared by every event of one run
 	Outcome   string  `json:"outcome,omitempty"` // accepted, reworked or rejected; reported after the fact
+	Hook      string  `json:"hook,omitempty"`    // hook name (pretool-bash, ...); set only on hook events
+	Verdict   string  `json:"verdict,omitempty"` // deny or error; set only on hook events
+	Err       string  `json:"err,omitempty"`     // short error text for verdict error; never tool input
 }
+
+// Hook verdicts. Allows are not logged: they are the overwhelming majority.
+const (
+	Deny  = "deny"
+	Error = "error"
+)
 
 // Outcomes a caller may report for a delegation.
 const (

@@ -151,3 +151,41 @@ func TestEditRules(t *testing.T) {
 		t.Errorf("list: %q", out.String())
 	}
 }
+
+func TestHookTelemetry(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log.jsonl")
+	t.Setenv("QM_LOG", log)
+	t.Setenv("HOME", dir)
+	t.Setenv("QM_POLICY", filepath.Join(dir, "none.toml"))
+	tests := []struct {
+		name  string
+		hook  string
+		stdin string
+		want  string
+	}{
+		{"deny logged", "pretool-agent", `{"tool_name":"Agent","tool_input":{"subagent_type":"worker"}}`, `"hook":"pretool-agent","verdict":"deny"`},
+		{"parse error logged", "pretool-bash", "garbage", `"hook":"pretool-bash","verdict":"error"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errw bytes.Buffer
+			if rc := run([]string{"hook", tc.hook}, strings.NewReader(tc.stdin), &out, &errw); rc != 0 {
+				t.Fatalf("rc=%d", rc)
+			}
+			b, _ := os.ReadFile(log)
+			if !strings.Contains(string(b), tc.want) {
+				t.Fatalf("log %q missing %q", b, tc.want)
+			}
+		})
+	}
+	t.Run("allow not logged", func(t *testing.T) {
+		before, _ := os.ReadFile(log)
+		var out, errw bytes.Buffer
+		run([]string{"hook", "pretool-agent"}, strings.NewReader(`{"tool_input":{"subagent_type":"web-fetch"}}`), &out, &errw)
+		after, _ := os.ReadFile(log)
+		if string(before) != string(after) {
+			t.Fatalf("allow wrote to log: %q", after)
+		}
+	})
+}
