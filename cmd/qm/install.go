@@ -10,7 +10,10 @@ import (
 
 	"github.com/spf13/pflag"
 
+	"github.com/demicloud/quartermaster/internal/dlog"
+	"github.com/demicloud/quartermaster/internal/hook"
 	"github.com/demicloud/quartermaster/internal/install"
+	"github.com/demicloud/quartermaster/internal/policy"
 )
 
 func settingsDefault() string {
@@ -99,6 +102,11 @@ func runInstall(cmd string, args []string, out, errw io.Writer) int {
 }
 
 func runDoctor(settings, state string, out, errw io.Writer) int {
+	pol, perr := policy.Load(policy.DefaultPath())
+	if perr != nil {
+		pol = policy.Default()
+	}
+	rc := printChecks(out, policyChecks(pol, perr, hook.DefaultMarkerDir(), dlog.DefaultPath(), time.Now()))
 	fs, err := install.Doctor(settings, state)
 	if err != nil {
 		fmt.Fprintln(errw, "qm:", err)
@@ -106,9 +114,8 @@ func runDoctor(settings, state string, out, errw io.Writer) int {
 	}
 	if fs == nil {
 		fmt.Fprintln(out, "not installed")
-		return 0
+		return rc
 	}
-	rc := 0
 	for _, f := range fs {
 		bin := strings.Fields(f.Entry.Command)
 		note := ""
