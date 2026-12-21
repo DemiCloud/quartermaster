@@ -24,8 +24,8 @@ func sampleEvents() []dlog.Event {
 
 var testOpts = Options{Order: []string{"local", "gemini", "groq", "cloudflare", "kaggle"}}
 
-const note = `note: 'processed' = work a Claude tier would otherwise have read/written; it is an upper bound on savings,
-since Claude still reads each result. Main-session tokens are not logged here.`
+const note = `note: 'processed' counts every token an off-Claude tier read and wrote; 'net offload' is read minus the result tokens
+Claude reads back, over answered calls not reported rejected. Main-session tokens are not logged here.`
 
 const tierTable = `tier          calls  fail    tok in   tok out
 claude-sub        1     0      5000      2500
@@ -35,14 +35,23 @@ groq              1     1       300       150
 kaggle            1     0        10         5
 local             1     0       100        50`
 
+const perCall = `per call       avg in  avg out    avg s  fail%   acc   rew   rej
+claude-sub       5000     2500      0.0      0     0     0     0
+cloudflare        400      200      0.0      0     0     0     0
+gemini            200      100      0.0      0     0     0     0
+groq                -        -        -    100     0     0     0
+kaggle             10        5      0.0      0     0     0     0
+local             100       50      1.5      0     0     0     0`
+
 const projectTable = `project               local     gemini       groq cloudflare     kaggle claude-sub
 proj-a                    1          1          0          0          0          1
 proj-b                    0          0          1          1          0          0
 proj-c                    0          0          0          0          1          0`
 
-const freeAskLine = `free-ask: 1 cooldown skips, 1 full escalations to Haiku`
+const freeAskLine = `free-ask: 1 skipped (cooldown 1), 1 escalated`
 
 const totals = `processed off-Claude: 1,515 tokens
+net offload:          355 tokens
 Claude subagents:     7,500 tokens`
 
 func TestRender(t *testing.T) {
@@ -57,6 +66,7 @@ func TestRender(t *testing.T) {
 			ev:        sampleEvents(),
 			byProject: false,
 			want: tierTable + "\n" +
+				"\n" + perCall + "\n" +
 				"\n" + freeAskLine + "\n" +
 				"\n" + totals + "\n" +
 				note + "\n",
@@ -66,6 +76,7 @@ func TestRender(t *testing.T) {
 			ev:        sampleEvents(),
 			byProject: true,
 			want: tierTable + "\n" +
+				"\n" + perCall + "\n" +
 				"\n" + projectTable + "\n" +
 				"\n" + freeAskLine + "\n" +
 				"\n" + totals + "\n" +
@@ -82,7 +93,11 @@ groq              0   (unused in this window)
 cloudflare        0   (unused in this window)
 kaggle            0   (unused in this window)
 
+per call       avg in  avg out    avg s  fail%   acc   rew   rej
+local              10        5      0.0      0     0     0     0
+
 processed off-Claude: 15 tokens
+net offload:          5 tokens
 Claude subagents:     0 tokens
 ` + note + "\n",
 		},
@@ -97,12 +112,16 @@ groq              0   (unused in this window)
 cloudflare        0   (unused in this window)
 kaggle            0   (unused in this window)
 
+per call       avg in  avg out    avg s  fail%   acc   rew   rej
+local               0        0      0.0      0     0     0     0
+
 project               local     gemini       groq cloudflare     kaggle
 ?                         1          0          0          0          0
 alpha                     1          0          0          0          0
 zeta                      1          0          0          0          0
 
 processed off-Claude: 0 tokens
+net offload:          0 tokens
 Claude subagents:     0 tokens
 ` + note + "\n",
 		},
@@ -139,5 +158,38 @@ func TestThousands(t *testing.T) {
 				t.Fatalf("thousands(%d) = %q, want %q", tc.in, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestRenderOutcomesSkipsAndNet(t *testing.T) {
+	ev := []dlog.Event{
+		{TS: 1, Tier: "local", Agent: "q", Skipped: "public_only", ID: "r1"},
+		{TS: 2, Tier: "local", Agent: "q", Skipped: "credential", ID: "r1"},
+		{TS: 3, Tier: "local", Agent: "q", ID: "r1", Tin: 1000, Tout: 100, Secs: 2},
+		{TS: 4, Tier: "local", ID: "r2", Tin: 500, Tout: 50},
+		{TS: 5, Tier: "local", ID: "r3", Tin: 700, Tout: 70},
+		{TS: 6, Tier: "gemini", ID: "r4", OK: boolPtr(false)},
+		{TS: 7, Tier: "gemini", ID: "r4", Escalated: true},
+		{TS: 8, ID: "r1", Outcome: dlog.Accepted},
+		{TS: 9, ID: "r2", Outcome: dlog.Rejected},
+		{TS: 10, ID: "r2", Outcome: dlog.Reworked}, // last report wins
+		{TS: 11, ID: "r3", Outcome: dlog.Rejected},
+	}
+	var sb strings.Builder
+	Render(&sb, ev, false, Options{Order: []string{"local", "gemini"}})
+	got := sb.String()
+	for _, want := range []string{
+		"local             3     0      2200       220\n",
+		"gemini            1     1         0         0\n",
+		"local             733       73      0.7      0     1     1     1\n",
+		"gemini              -        -        -    100     0     0     0\n",
+		"gemini: 1 escalated\n",
+		"local: 2 skipped (credential 1, public_only 1)\n",
+		"delegations: 4, 1 fell through the whole ladder (25%)\n",
+		"net offload:          1,350 tokens\n", // r3 rejected; r1 900 + r2 450
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
 	}
 }

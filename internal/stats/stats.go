@@ -44,6 +44,7 @@ type tierStat struct {
 	skipped     int
 	escalated   int
 	skipReasons map[string]int
+	outcomes    map[string]int // accepted, reworked, rejected, by final report
 }
 
 // Render writes the statistics report for ev to w. When byProject is true a
@@ -53,7 +54,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	get := func(name string) *tierStat {
 		ts := tiers[name]
 		if ts == nil {
-			ts = &tierStat{skipReasons: make(map[string]int)}
+			ts = &tierStat{skipReasons: make(map[string]int), outcomes: make(map[string]int)}
 			tiers[name] = ts
 		}
 		return ts
@@ -61,16 +62,49 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 
 	proj := make(map[string]map[string]int)
 
+	// A delegation's answer is its one successful event; the last outcome
+	// reported for its id is the one that counts.
+	answered := make(map[string]string) // id -> tier that answered
+	final := make(map[string]string)    // id -> outcome
+	runs, escRuns := make(map[string]bool), make(map[string]bool)
 	for _, e := range ev {
+		switch {
+		case e.Outcome != "":
+			final[e.ID] = e.Outcome
+			continue
+		case e.ID != "":
+			runs[e.ID] = true
+			if e.Escalated {
+				escRuns[e.ID] = true
+			}
+		}
+		if e.ID != "" && e.Skipped == "" && !e.Escalated && !e.Failed() {
+			answered[e.ID] = e.Tier
+		}
+	}
+	for id, out := range final {
+		if tier, ok := answered[id]; ok {
+			get(tier).outcomes[out]++
+		}
+	}
+	net := int64(0)
+
+	for _, e := range ev {
+		if e.Outcome != "" {
+			continue
+		}
 		if e.Skipped != "" {
-			ts := get("free-ask")
+			ts := get(e.Tier)
 			ts.skipped++
-			ts.skipReasons["skip:"+e.Skipped]++
+			ts.skipReasons[e.Skipped]++
 			continue
 		}
 		if e.Escalated {
 			get(e.Tier).escalated++
 			continue
+		}
+		if !e.Failed() && !opt.isClaude(e.Tier) && final[e.ID] != dlog.Rejected {
+			net += e.Tin - e.Tout
 		}
 		ts := get(e.Tier)
 		ts.calls++
@@ -102,7 +136,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	}
 	var extra []string
 	for name, ts := range tiers {
-		if ts.calls > 0 && !listed[name] && name != "free-ask" {
+		if ts.calls > 0 && !listed[name] {
 			extra = append(extra, name)
 		}
 	}
@@ -129,6 +163,27 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 		ts := tiers[name]
 		if ts == nil || ts.calls == 0 {
 			fmt.Fprintf(&b, "%-12s%7d   (unused in this window)\n", name, 0)
+		}
+	}
+
+	if len(names) > 0 {
+		b.WriteString("\n")
+		fmt.Fprintf(&b, "%-12s%9s%9s%9s%7s%6s%6s%6s\n", "per call", "avg in", "avg out", "avg s", "fail%", "acc", "rew", "rej")
+		for _, name := range names {
+			ts := tiers[name]
+			ok := int64(ts.calls - ts.fail)
+			avg := func(n int64) string {
+				if ok == 0 {
+					return "-"
+				}
+				return strconv.FormatInt(n/ok, 10)
+			}
+			secs := "-"
+			if ok > 0 {
+				secs = fmt.Sprintf("%.1f", ts.secs/float64(ok))
+			}
+			fmt.Fprintf(&b, "%-12s%9s%9s%9s%7d%6d%6d%6d\n", name, avg(ts.tin), avg(ts.tout), secs,
+				ts.fail*100/ts.calls, ts.outcomes[dlog.Accepted], ts.outcomes[dlog.Reworked], ts.outcomes[dlog.Rejected])
 		}
 	}
 
@@ -167,16 +222,39 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 		}
 	}
 
-	if fa := tiers["free-ask"]; fa != nil && (fa.skipped > 0 || fa.escalated > 0) {
+	var flow []string
+	for _, name := range sortedKeys(tiers) {
+		ts := tiers[name]
+		if ts.skipped == 0 && ts.escalated == 0 {
+			continue
+		}
+		var parts []string
+		if ts.skipped > 0 {
+			rs := make([]string, 0, len(ts.skipReasons))
+			for _, r := range sortedKeys(ts.skipReasons) {
+				rs = append(rs, fmt.Sprintf("%s %d", r, ts.skipReasons[r]))
+			}
+			parts = append(parts, fmt.Sprintf("%d skipped (%s)", ts.skipped, strings.Join(rs, ", ")))
+		}
+		if ts.escalated > 0 {
+			parts = append(parts, fmt.Sprintf("%d escalated", ts.escalated))
+		}
+		flow = append(flow, fmt.Sprintf("%s: %s", name, strings.Join(parts, ", ")))
+	}
+	if len(flow) > 0 || len(runs) > 0 {
 		b.WriteString("\n")
-		fmt.Fprintf(&b, "free-ask: %d cooldown skips, %d full escalations to Haiku\n", fa.skipped, fa.escalated)
+		for _, l := range flow {
+			b.WriteString(l + "\n")
+		}
+		if len(runs) > 0 {
+			fmt.Fprintf(&b, "delegations: %d, %d fell through the whole ladder (%d%%)\n", len(runs), len(escRuns), len(escRuns)*100/len(runs))
+		}
 	}
 
 	b.WriteString("\n")
 	off, claude := int64(0), int64(0)
 	for name, ts := range tiers {
 		switch {
-		case name == "free-ask":
 		case opt.isClaude(name):
 			claude += ts.tin + ts.tout
 		default:
@@ -184,11 +262,12 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 		}
 	}
 	fmt.Fprintf(&b, "processed off-Claude: %s tokens\n", thousands(off))
+	fmt.Fprintf(&b, "net offload:          %s tokens\n", thousands(net))
 
 	fmt.Fprintf(&b, "Claude subagents:     %s tokens\n", thousands(claude))
 
-	b.WriteString("note: 'processed' = work a Claude tier would otherwise have read/written; it is an upper bound on savings,\n")
-	b.WriteString("since Claude still reads each result. Main-session tokens are not logged here.\n")
+	b.WriteString("note: 'processed' counts every token an off-Claude tier read and wrote; 'net offload' is read minus the result tokens\n")
+	b.WriteString("Claude reads back, over answered calls not reported rejected. Main-session tokens are not logged here.\n")
 
 	io.WriteString(w, b.String())
 }
@@ -207,4 +286,14 @@ func thousands(n int64) string {
 		out = append(out, byte(c))
 	}
 	return string(out)
+}
+
+// sortedKeys returns m's keys in alphabetical order.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
