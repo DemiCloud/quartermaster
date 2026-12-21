@@ -47,15 +47,15 @@ type Ladder struct {
 
 // Backend is one configured connection: an instance of a backend class
 // (a built-in adapter). Users name their backends and compose them into tiers.
-// Secrets are never stored here; KeyEnv names the environment variable that
-// holds the credential.
+// Secrets are never stored here: Credential and Account are references
+// (store:NAME, env:NAME or cmd:COMMAND) resolved at call time.
 type Backend struct {
 	Name       string `toml:"name"`
 	Class      string `toml:"class"`
 	URL        string `toml:"url"`
 	Model      string `toml:"model"`
-	KeyEnv     string `toml:"key_env"`
-	AccountEnv string `toml:"account_env"`
+	Credential string `toml:"credential"`
+	Account    string `toml:"account"`
 	PublicOnly bool   `toml:"public_only"`
 }
 
@@ -94,9 +94,9 @@ func Default() Policy {
 		},
 		Backends: []Backend{
 			{Name: "local-ollama", Class: "ollama", URL: "http://localhost:11434", Model: "qwen3-coder:30b"},
-			{Name: "gemini", Class: "openai", URL: "https://generativelanguage.googleapis.com/v1beta/openai/", Model: "gemini-flash-latest", KeyEnv: "GEMINI_API_KEY", PublicOnly: true},
-			{Name: "groq", Class: "openai", URL: "https://api.groq.com/openai/v1", Model: "llama-3.3-70b-versatile", KeyEnv: "GROQ_API_KEY", PublicOnly: true},
-			{Name: "workers-ai", Class: "cloudflare", Model: "@cf/qwen/qwen2.5-coder-32b-instruct", KeyEnv: "CLOUDFLARE_API_TOKEN", AccountEnv: "CLOUDFLARE_ACCOUNT_ID", PublicOnly: true},
+			{Name: "gemini", Class: "openai", URL: "https://generativelanguage.googleapis.com/v1beta/openai/", Model: "gemini-flash-latest", Credential: "store:gemini", PublicOnly: true},
+			{Name: "groq", Class: "openai", URL: "https://api.groq.com/openai/v1", Model: "llama-3.3-70b-versatile", Credential: "store:groq", PublicOnly: true},
+			{Name: "workers-ai", Class: "cloudflare", Model: "@cf/qwen/qwen2.5-coder-32b-instruct", Credential: "store:cloudflare", Account: "store:cloudflare-account", PublicOnly: true},
 			{Name: "claude-haiku", Class: "claude", Model: "haiku"},
 			{Name: "claude-sonnet", Class: "claude", Model: "sonnet"},
 		},
@@ -194,7 +194,7 @@ var classRequires = map[string][]string{
 	"ollama":     {"url", "model"},
 	"llamacpp":   {"url"},
 	"openai":     {"url", "model"},
-	"cloudflare": {"model", "key_env", "account_env"},
+	"cloudflare": {"model", "credential", "account"},
 	"kaggle":     {"model"},
 	"claude":     {"model"},
 }
@@ -216,16 +216,23 @@ var allowedSpreads = map[string]bool{
 	"round-robin":      true,
 }
 
+// validRef checks reference syntax only. The message never echoes the value,
+// since a mistaken raw secret would otherwise end up in output.
+func validRef(ref string) bool {
+	scheme, arg, ok := strings.Cut(ref, ":")
+	return ok && arg != "" && (scheme == "store" || scheme == "env" || scheme == "cmd")
+}
+
 func (b Backend) field(name string) string {
 	switch name {
 	case "url":
 		return b.URL
 	case "model":
 		return b.Model
-	case "key_env":
-		return b.KeyEnv
-	case "account_env":
-		return b.AccountEnv
+	case "credential":
+		return b.Credential
+	case "account":
+		return b.Account
 	}
 	return ""
 }
@@ -259,6 +266,11 @@ func (p Policy) Validate() error {
 		for _, f := range req {
 			if b.field(f) == "" {
 				return fmt.Errorf("policy: backend[%d] (%s): class %s requires %s", i, b.Name, b.Class, f)
+			}
+		}
+		for _, ref := range []string{b.Credential, b.Account} {
+			if ref != "" && !validRef(ref) {
+				return fmt.Errorf("policy: backend[%d] (%s): reference must be store:NAME, env:NAME or cmd:COMMAND (never a raw secret)", i, b.Name)
 			}
 		}
 	}

@@ -33,6 +33,7 @@ make clean
 - `internal/dlog`: delegation event log (JSONL, append-only)
 - `internal/stats`: report over the log
 - `internal/policy`: ladder.toml loader (strict; unknown keys error)
+- `internal/cred`: credential store (0600 file) and `store:`/`env:`/`cmd:` reference resolver; never prints values
 - `internal/install`: settings.json hook installer (order-preserving JSON, manifest, three-way uninstall)
 - `internal/hook`: hook input parsing, ladder check, usage recording
 - `internal/version`: ldflags-injected build metadata
