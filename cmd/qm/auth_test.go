@@ -1,0 +1,63 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func runQM(t *testing.T, stdin string, args ...string) (int, string, string) {
+	t.Helper()
+	var out, errw bytes.Buffer
+	code := run(args, strings.NewReader(stdin), &out, &errw)
+	return code, out.String(), errw.String()
+}
+
+func TestAuthSetListRm(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("QM_CREDENTIALS", filepath.Join(dir, "c.json"))
+	t.Setenv("QM_POLICY", filepath.Join(dir, "none.toml"))
+	t.Setenv("GROQ_TEST", "")
+
+	const secret = "sk-very-secret-value"
+	if code, _, e := runQM(t, secret+"\n", "auth", "set", "gemini"); code != 0 {
+		t.Fatalf("set = %d: %s", code, e)
+	}
+	fi, err := os.Stat(filepath.Join(dir, "c.json"))
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("store file: %v %v", fi, err)
+	}
+
+	code, out, e := runQM(t, "", "auth", "list")
+	if code != 0 {
+		t.Fatalf("list = %d: %s", code, e)
+	}
+	if strings.Contains(out+e, secret) {
+		t.Fatal("list output leaks the secret")
+	}
+	// Default policy references store:gemini (stored) and store:groq (missing).
+	if !strings.Contains(out, "gemini") || !strings.Contains(out, "missing") {
+		t.Errorf("list output unexpected:\n%s", out)
+	}
+
+	if code, _, _ := runQM(t, "", "auth", "rm", "gemini"); code != 0 {
+		t.Fatalf("rm = %d", code)
+	}
+	if code, _, _ := runQM(t, "", "auth", "rm", "gemini"); code != 1 {
+		t.Errorf("second rm = %d, want 1", code)
+	}
+}
+
+func TestAuthUsageErrors(t *testing.T) {
+	t.Setenv("QM_CREDENTIALS", filepath.Join(t.TempDir(), "c.json"))
+	for _, args := range [][]string{{"auth"}, {"auth", "set"}, {"auth", "bogus"}} {
+		if code, _, _ := runQM(t, "", args...); code != 2 {
+			t.Errorf("%v = %d, want 2", args, code)
+		}
+	}
+	if code, _, _ := runQM(t, "", "auth", "set", "x"); code != 1 {
+		t.Error("set with empty stdin should fail")
+	}
+}

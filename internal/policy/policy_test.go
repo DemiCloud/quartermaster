@@ -275,6 +275,16 @@ model = "m"
 `,
 		},
 		{
+			name: "raw secret instead of reference",
+			doc: `
+[[backend]]
+name = "x"
+class = "claude"
+model = "m"
+credential = "sk-abc123"
+`,
+		},
+		{
 			name: "zero max_attempts_per_unit",
 			doc: `
 [escalation]
