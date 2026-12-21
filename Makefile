@@ -24,6 +24,7 @@ PLATFORMS := linux/amd64 linux/arm64 darwin/arm64
 build: ## Development build → build/qm
 	mkdir -p build
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o build/$(NAME) ./cmd/qm/
+	CGO_ENABLED=0 go build -o build/$(NAME)-ui ./cmd/qm-ui/
 
 test: ## Run the test suite
 	go test -count=1 ./...
