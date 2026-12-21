@@ -1,6 +1,7 @@
 // qm-ui is the DemiGlass window onto what qm manages: the plugins, skills,
 // agents, MCP servers and hooks Claude Code loads, and the delegation log.
-// It is read-only.
+// It is read-only except plugin on/off (double-click, Enter or right-click),
+// which edits enabledPlugins in settings.json after backing the file up.
 package main
 
 import (
@@ -12,6 +13,7 @@ import (
 
 	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/demicloud/quartermaster/internal/dlog"
+	"github.com/demicloud/quartermaster/internal/install"
 	"github.com/demicloud/quartermaster/internal/inventory"
 )
 
@@ -45,6 +47,18 @@ func claudeDir() string {
 	return filepath.Join(home, ".claude")
 }
 
+// stateDir matches qm's own state directory (QM_STATE, XDG_STATE_HOME).
+func stateDir() string {
+	if p := os.Getenv("QM_STATE"); p != "" {
+		return p
+	}
+	if x := os.Getenv("XDG_STATE_HOME"); x != "" {
+		return filepath.Join(x, "quartermaster")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "state", "quartermaster")
+}
+
 func (w *window) init() {
 	w.find.Placeholder = "Filter"
 	w.tabs.Titles = make([]string, 0, len(kinds)+1)
@@ -63,12 +77,27 @@ func (w *window) init() {
 			Len:         func() int { return len(w.rows[i]) },
 			Cell:        func(r, c int) string { return w.rows[i][r][c] },
 			Placeholder: "Nothing configured",
+			Key:         func(r int) string { return w.rows[i][r][0] },
 			Style: func(r, c int) ui.CellStyle {
 				if c == 1 && w.rows[i][r][1] == "off" {
 					return ui.CellStyle{Fg: ui.RGBA{R: 160, G: 160, B: 160, A: 255}}
 				}
 				return ui.CellStyle{}
 			},
+		}
+		if k.kind == inventory.Plugin {
+			t := &w.tables[i]
+			t.OnOpen = func(r int) { w.togglePlugin(i, r) }
+			t.OnMenu = func(r int) []ui.MenuItem {
+				if r < 0 {
+					return nil
+				}
+				label := "Disable"
+				if w.rows[i][r][1] == "off" {
+					label = "Enable"
+				}
+				return []ui.MenuItem{{Label: label, Do: func() { w.togglePlugin(i, r) }}}
+			}
 		}
 	}
 	d := len(kinds)
@@ -108,6 +137,16 @@ func (w *window) reload() {
 	w.tiers = tierRows(dlog.Since(ev, time.Now().AddDate(0, 0, -14).Unix()))
 	w.tables[len(kinds)].Refresh()
 	w.loaded = time.Now()
+}
+
+// togglePlugin flips one plugin in settings.json (backed up first), then rescans.
+func (w *window) togglePlugin(tab, row int) {
+	r := w.rows[tab][row]
+	err := install.SetPlugin(filepath.Join(claudeDir(), "settings.json"), stateDir(), r[0], r[1] == "off", time.Now())
+	w.reload()
+	if err != nil {
+		w.errMsg = err.Error()
+	}
 }
 
 func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
