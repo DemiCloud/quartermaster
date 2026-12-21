@@ -67,22 +67,60 @@ dispatch_cap = 7
 
 func TestParseTiersReplaced(t *testing.T) {
 	const doc = `
+[[backend]]
+name  = "box"
+class = "kaggle"
+model = "qwen"
+
 [[tier]]
-name  = "solo"
-kind  = "kaggle"
-cost  = 2.5
-for   = ["read"]
+name     = "solo"
+backends = ["box"]
+for      = ["read"]
 `
 	got, err := Parse(strings.NewReader(doc))
 	if err != nil {
 		t.Fatalf("Parse error: %v", err)
 	}
-	want := []Tier{{Name: "solo", Kind: "kaggle", Cost: 2.5, For: []string{"read"}}}
-	if !reflect.DeepEqual(got.Tiers, want) {
-		t.Fatalf("Tiers = %+v, want %+v", got.Tiers, want)
+	wantB := []Backend{{Name: "box", Class: "kaggle", Model: "qwen"}}
+	wantT := []Tier{{Name: "solo", Backends: []string{"box"}, For: []string{"read"}}}
+	if !reflect.DeepEqual(got.Backends, wantB) {
+		t.Fatalf("Backends = %+v, want %+v", got.Backends, wantB)
+	}
+	if !reflect.DeepEqual(got.Tiers, wantT) {
+		t.Fatalf("Tiers = %+v, want %+v", got.Tiers, wantT)
 	}
 	if !reflect.DeepEqual(got.Ladder, Default().Ladder) {
 		t.Errorf("Ladder = %+v, want defaults", got.Ladder)
+	}
+}
+
+func TestParseTierOrderIsPriority(t *testing.T) {
+	const doc = `
+[[backend]]
+name = "a"
+class = "claude"
+model = "haiku"
+[[backend]]
+name = "b"
+class = "claude"
+model = "sonnet"
+
+[[tier]]
+name = "second-named-first"
+backends = ["b", "a"]
+[[tier]]
+name = "last"
+backends = ["a"]
+`
+	got, err := Parse(strings.NewReader(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Tiers[0].Name != "second-named-first" || got.Tiers[1].Name != "last" {
+		t.Errorf("tier order = %v", got.Tiers)
+	}
+	if !reflect.DeepEqual(got.Tiers[0].Backends, []string{"b", "a"}) {
+		t.Errorf("backend order = %v", got.Tiers[0].Backends)
 	}
 }
 
@@ -98,9 +136,14 @@ func TestParseRejects(t *testing.T) {
 		{
 			name: "unknown key inside [[tier]]",
 			doc: `
+[[backend]]
+name = "o"
+class = "ollama"
+url = "http://localhost:11434"
+model = "m"
 [[tier]]
-name  = "solo"
-kind  = "ollama"
+name = "t"
+backends = ["o"]
 bogus = 1
 `,
 		},
@@ -114,45 +157,121 @@ local_window = "banana"
 		{
 			name: "duplicate tier name",
 			doc: `
+[[backend]]
+name = "o"
+class = "ollama"
+url = "http://localhost:11434"
+model = "m"
 [[tier]]
 name = "dup"
-kind = "ollama"
-
+backends = ["o"]
 [[tier]]
 name = "dup"
-kind = "kaggle"
+backends = ["o"]
 `,
 		},
 		{
-			name: "bad kind",
+			name: "duplicate backend name",
 			doc: `
-[[tier]]
-name = "solo"
-kind = "wat"
+[[backend]]
+name = "o"
+class = "ollama"
+url = "http://localhost:11434"
+model = "m"
+[[backend]]
+name = "o"
+class = "ollama"
+url = "http://localhost:11434"
+model = "m"
+`,
+		},
+		{
+			name: "bad class",
+			doc: `
+[[backend]]
+name = "x"
+class = "wat"
+`,
+		},
+		{
+			name: "class missing required field",
+			doc: `
+[[backend]]
+name = "x"
+class = "cloudflare"
+model = "m"
 `,
 		},
 		{
 			name: "bad spread",
 			doc: `
+[[backend]]
+name = "o"
+class = "ollama"
+url = "http://localhost:11434"
+model = "m"
 [[tier]]
-name   = "solo"
-kind   = "openai-compat"
-spread = "round-robin"
+name = "t"
+backends = ["o"]
+spread = "fixed"
 `,
 		},
 		{
-			name: "claude-subagent without model",
+			name: "tier without backends",
 			doc: `
+[[backend]]
+name = "o"
+class = "ollama"
+url = "http://localhost:11434"
+model = "m"
 [[tier]]
-name = "sub"
-kind = "claude-subagent"
+name = "t"
+`,
+		},
+		{
+			name: "tier references unknown backend",
+			doc: `
+[[backend]]
+name = "o"
+class = "ollama"
+url = "http://localhost:11434"
+model = "m"
+[[tier]]
+name = "t"
+backends = ["nope"]
+`,
+		},
+		{
+			name: "backend listed twice in tier",
+			doc: `
+[[backend]]
+name = "o"
+class = "ollama"
+url = "http://localhost:11434"
+model = "m"
+[[tier]]
+name = "t"
+backends = ["o", "o"]
 `,
 		},
 		{
 			name: "empty tier name",
 			doc: `
+[[backend]]
+name = "o"
+class = "ollama"
+url = "http://localhost:11434"
+model = "m"
 [[tier]]
-kind = "ollama"
+backends = ["o"]
+`,
+		},
+		{
+			name: "empty backend name",
+			doc: `
+[[backend]]
+class = "claude"
+model = "m"
 `,
 		},
 		{
@@ -190,10 +309,14 @@ func TestLoadRealFile(t *testing.T) {
 [ladder]
 local_window = "1h"
 
-[[tier]]
+[[backend]]
 name  = "local"
-kind  = "ollama"
-models = ["qwen3-coder:30b"]
+class = "llamacpp"
+url   = "http://localhost:8080"
+
+[[tier]]
+name     = "local"
+backends = ["local"]
 `
 	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
