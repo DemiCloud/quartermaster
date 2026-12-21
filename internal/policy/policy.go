@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
@@ -43,17 +45,27 @@ type Ladder struct {
 	ExemptAgents    []string `toml:"exempt_agents"`
 }
 
-// Tier is one rung of the model ladder.
+// Backend is one configured connection: an instance of a backend class
+// (a built-in adapter). Users name their backends and compose them into tiers.
+// Secrets are never stored here; KeyEnv names the environment variable that
+// holds the credential.
+type Backend struct {
+	Name       string `toml:"name"`
+	Class      string `toml:"class"`
+	URL        string `toml:"url"`
+	Model      string `toml:"model"`
+	KeyEnv     string `toml:"key_env"`
+	AccountEnv string `toml:"account_env"`
+	PublicOnly bool   `toml:"public_only"`
+}
+
+// Tier is a user-named group of backends. Tiers are tried in file order
+// (first is highest priority); backends within a tier are picked per Spread.
 type Tier struct {
-	Name       string   `toml:"name"`
-	Kind       string   `toml:"kind"`
-	Models     []string `toml:"models"`
-	Cost       float64  `toml:"cost"`
-	For        []string `toml:"for"`
-	Providers  []string `toml:"providers"`
-	Spread     string   `toml:"spread"`
-	PublicOnly bool     `toml:"public_only"`
-	Model      string   `toml:"model"`
+	Name     string   `toml:"name"`
+	Backends []string `toml:"backends"`
+	Spread   string   `toml:"spread"`
+	For      []string `toml:"for"`
 }
 
 // Escalation holds retry and dispatch limits.
@@ -66,6 +78,7 @@ type Escalation struct {
 // Policy is the full ladder policy.
 type Policy struct {
 	Ladder     Ladder     `toml:"ladder"`
+	Backends   []Backend  `toml:"backend"`
 	Tiers      []Tier     `toml:"tier"`
 	Escalation Escalation `toml:"escalation"`
 }
@@ -79,22 +92,19 @@ func Default() Policy {
 			SkipLocalWindow: Duration(12 * time.Hour),
 			ExemptAgents:    []string{"web-fetch", "claude-code-guide", "statusline-setup"},
 		},
+		Backends: []Backend{
+			{Name: "local-ollama", Class: "ollama", URL: "http://localhost:11434", Model: "qwen3-coder:30b"},
+			{Name: "gemini", Class: "openai", URL: "https://generativelanguage.googleapis.com/v1beta/openai/", Model: "gemini-flash-latest", KeyEnv: "GEMINI_API_KEY", PublicOnly: true},
+			{Name: "groq", Class: "openai", URL: "https://api.groq.com/openai/v1", Model: "llama-3.3-70b-versatile", KeyEnv: "GROQ_API_KEY", PublicOnly: true},
+			{Name: "workers-ai", Class: "cloudflare", Model: "@cf/qwen/qwen2.5-coder-32b-instruct", KeyEnv: "CLOUDFLARE_API_TOKEN", AccountEnv: "CLOUDFLARE_ACCOUNT_ID", PublicOnly: true},
+			{Name: "claude-haiku", Class: "claude", Model: "haiku"},
+			{Name: "claude-sonnet", Class: "claude", Model: "sonnet"},
+		},
 		Tiers: []Tier{
-			{
-				Name:   "local",
-				Kind:   "ollama",
-				Models: []string{"qwen3-coder:30b"},
-				For:    []string{"read", "code-small"},
-			},
-			{
-				Name:       "free",
-				Kind:       "openai-compat",
-				Providers:  []string{"gemini", "groq", "cloudflare"},
-				Spread:     "least-used-today",
-				PublicOnly: true,
-			},
-			{Name: "haiku", Kind: "claude-subagent", Model: "haiku"},
-			{Name: "sonnet", Kind: "claude-subagent", Model: "sonnet"},
+			{Name: "local", Backends: []string{"local-ollama"}, For: []string{"read", "code-small"}},
+			{Name: "free", Backends: []string{"gemini", "groq", "workers-ai"}, Spread: "least-used-today"},
+			{Name: "haiku", Backends: []string{"claude-haiku"}},
+			{Name: "sonnet", Backends: []string{"claude-sonnet"}},
 		},
 		Escalation: Escalation{
 			MaxAttemptsPerUnit: 3,
@@ -105,15 +115,17 @@ func Default() Policy {
 }
 
 // Parse decodes a TOML policy from r. It starts from Default(): omitted keys
-// keep their defaults, but a file that sets [[tier]] replaces the default
-// tiers. Unknown keys are an error. The result is validated.
+// keep their defaults, but a file that sets [[backend]] or [[tier]] replaces
+// the default backends or tiers. Unknown keys are an error. The result is
+// validated.
 func Parse(r io.Reader) (Policy, error) {
 	p := Default()
 
-	// Decode into a helper so we can tell whether [[tier]] was present:
-	// a nil pointer means the key was omitted.
+	// Decode into a helper so we can tell whether [[backend]] and [[tier]]
+	// were present: a nil pointer means the key was omitted.
 	aux := struct {
 		Ladder     Ladder     `toml:"ladder"`
+		Backends   *[]Backend `toml:"backend"`
 		Tiers      *[]Tier    `toml:"tier"`
 		Escalation Escalation `toml:"escalation"`
 	}{
@@ -125,6 +137,9 @@ func Parse(r io.Reader) (Policy, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&aux); err != nil {
 		return Policy{}, err
+	}
+	if aux.Backends != nil {
+		p.Backends = *aux.Backends
 	}
 	if aux.Tiers != nil {
 		p.Tiers = *aux.Tiers
@@ -173,17 +188,46 @@ func DefaultPath() string {
 	return filepath.Join(home, ".config", "quartermaster", "ladder.toml")
 }
 
-var allowedKinds = map[string]bool{
-	"ollama":          true,
-	"openai-compat":   true,
-	"claude-subagent": true,
-	"kaggle":          true,
+// classRequires lists the fields each backend class must set. Classes are
+// the only fixed vocabulary; tiers and backends are user data.
+var classRequires = map[string][]string{
+	"ollama":     {"url", "model"},
+	"llamacpp":   {"url"},
+	"openai":     {"url", "model"},
+	"cloudflare": {"model", "key_env", "account_env"},
+	"kaggle":     {"model"},
+	"claude":     {"model"},
+}
+
+// Classes returns the supported backend class names, sorted.
+func Classes() []string {
+	out := make([]string, 0, len(classRequires))
+	for c := range classRequires {
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
 }
 
 var allowedSpreads = map[string]bool{
 	"":                 true,
+	"ordered":          true,
 	"least-used-today": true,
-	"fixed":            true,
+	"round-robin":      true,
+}
+
+func (b Backend) field(name string) string {
+	switch name {
+	case "url":
+		return b.URL
+	case "model":
+		return b.Model
+	case "key_env":
+		return b.KeyEnv
+	case "account_env":
+		return b.AccountEnv
+	}
+	return ""
 }
 
 // Validate checks the policy invariants. Error messages name the tier
@@ -199,23 +243,50 @@ func (p Policy) Validate() error {
 		return errors.New("policy: ladder.skip_local_window must be > 0")
 	}
 
-	seen := make(map[string]int, len(p.Tiers))
+	backends := make(map[string]bool, len(p.Backends))
+	for i, b := range p.Backends {
+		if b.Name == "" {
+			return fmt.Errorf("policy: backend[%d]: name must not be empty", i)
+		}
+		if backends[b.Name] {
+			return fmt.Errorf("policy: backend[%d] (%s): duplicate backend name", i, b.Name)
+		}
+		backends[b.Name] = true
+		req, ok := classRequires[b.Class]
+		if !ok {
+			return fmt.Errorf("policy: backend[%d] (%s): class %q not in {%s}", i, b.Name, b.Class, strings.Join(Classes(), ", "))
+		}
+		for _, f := range req {
+			if b.field(f) == "" {
+				return fmt.Errorf("policy: backend[%d] (%s): class %s requires %s", i, b.Name, b.Class, f)
+			}
+		}
+	}
+
+	tiers := make(map[string]bool, len(p.Tiers))
 	for i, t := range p.Tiers {
 		if t.Name == "" {
 			return fmt.Errorf("policy: tier[%d]: name must not be empty", i)
 		}
-		if prev, dup := seen[t.Name]; dup {
-			return fmt.Errorf("policy: tier[%d] (%s): duplicate tier name (first at tier[%d])", i, t.Name, prev)
+		if tiers[t.Name] {
+			return fmt.Errorf("policy: tier[%d] (%s): duplicate tier name", i, t.Name)
 		}
-		seen[t.Name] = i
-		if !allowedKinds[t.Kind] {
-			return fmt.Errorf("policy: tier[%d] (%s): kind %q not in {ollama, openai-compat, claude-subagent, kaggle}", i, t.Name, t.Kind)
-		}
+		tiers[t.Name] = true
 		if !allowedSpreads[t.Spread] {
-			return fmt.Errorf("policy: tier[%d] (%s): spread %q not in {\"\", least-used-today, fixed}", i, t.Name, t.Spread)
+			return fmt.Errorf("policy: tier[%d] (%s): spread %q not in {ordered, least-used-today, round-robin}", i, t.Name, t.Spread)
 		}
-		if t.Kind == "claude-subagent" && t.Model == "" {
-			return fmt.Errorf("policy: tier[%d] (%s): claude-subagent tier requires model", i, t.Name)
+		if len(t.Backends) == 0 {
+			return fmt.Errorf("policy: tier[%d] (%s): needs at least one backend", i, t.Name)
+		}
+		in := make(map[string]bool, len(t.Backends))
+		for _, name := range t.Backends {
+			if !backends[name] {
+				return fmt.Errorf("policy: tier[%d] (%s): unknown backend %q", i, t.Name, name)
+			}
+			if in[name] {
+				return fmt.Errorf("policy: tier[%d] (%s): backend %q listed twice", i, t.Name, name)
+			}
+			in[name] = true
 		}
 	}
 
