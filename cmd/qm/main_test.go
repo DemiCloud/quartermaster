@@ -63,3 +63,40 @@ func TestPostToolRecords(t *testing.T) {
 		t.Fatalf("log not written: %v %q", err, b)
 	}
 }
+
+func TestPolicyCheck(t *testing.T) {
+	dir := t.TempDir()
+	pf := filepath.Join(dir, "ladder.toml")
+	t.Setenv("QM_POLICY", pf)
+	run1 := func() (int, string) {
+		var out, errw bytes.Buffer
+		rc := run([]string{"policy", "check"}, strings.NewReader(""), &out, &errw)
+		return rc, out.String() + errw.String()
+	}
+	if rc, o := run1(); rc != 0 || !strings.Contains(o, "defaults are valid") {
+		t.Fatalf("missing file: rc=%d %q", rc, o)
+	}
+	os.WriteFile(pf, []byte("[ladder]\nlocal_window = \"10m\"\n"), 0o600)
+	if rc, o := run1(); rc != 0 || !strings.Contains(o, "ok") {
+		t.Fatalf("valid: rc=%d %q", rc, o)
+	}
+	os.WriteFile(pf, []byte("bogus = 1\n"), 0o600)
+	if rc, _ := run1(); rc != 1 {
+		t.Fatalf("unknown key should fail, rc=%d", rc)
+	}
+}
+
+func TestMarkersFromPolicy(t *testing.T) {
+	dir := t.TempDir()
+	pf := filepath.Join(dir, "ladder.toml")
+	t.Setenv("QM_POLICY", pf)
+	os.WriteFile(pf, []byte("[ladder]\nlocal_window = \"10m\"\nexempt_agents = [\"x\"]\n"), 0o600)
+	m := markers()
+	if m.LocalWindow.Minutes() != 10 || len(m.Exempt) != 1 || m.Exempt[0] != "x" {
+		t.Fatalf("markers = %+v", m)
+	}
+	os.WriteFile(pf, []byte("bogus = 1\n"), 0o600)
+	if m := markers(); m.LocalWindow.Minutes() != 30 {
+		t.Fatalf("bad policy must fall back to defaults, got %v", m.LocalWindow)
+	}
+}

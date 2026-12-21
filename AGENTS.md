@@ -32,6 +32,7 @@ make clean
 - `cmd/qm/main.go`: CLI dispatch (pflag); only place that wires packages together
 - `internal/dlog`: delegation event log (JSONL, append-only)
 - `internal/stats`: report over the log
+- `internal/policy`: ladder.toml loader (strict; unknown keys error)
 - `internal/hook`: hook input parsing, ladder check, usage recording
 - `internal/version`: ldflags-injected build metadata
 - `.scratch/` (design, build plan, journals) and `.wiki/` (wiki clone) are gitignored
