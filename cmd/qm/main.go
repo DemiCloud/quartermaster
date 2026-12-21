@@ -22,6 +22,7 @@ usage: qm <command> [flags]
 commands:
   hook pretool-agent   PreToolUse ladder check (stdin JSON)
   hook posttool        PostToolUse usage recorder (stdin JSON)
+  delegate             run stdin prompt down the tier ladder
   stats                delegation report
   policy check         validate ladder.toml
   auth set|list|rm     manage backend credentials
@@ -47,6 +48,8 @@ func run(args []string, in io.Reader, out, errw io.Writer) int {
 	case "help", "-h", "--help":
 		fmt.Fprint(out, usage)
 		return 0
+	case "delegate":
+		return runDelegate(args[1:], in, out, errw)
 	case "stats":
 		return runStats(args[1:], out, errw)
 	case "install", "uninstall", "doctor":
