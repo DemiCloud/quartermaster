@@ -93,7 +93,30 @@ func TestMCPHandshakeAndList(t *testing.T) {
 		t.Fatalf("parse error = %v", e)
 	}
 	tools := got[2]["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 1 || tools[0].(map[string]any)["name"] != "delegate" {
+	if len(tools) != 2 || tools[0].(map[string]any)["name"] != "delegate" || tools[1].(map[string]any)["name"] != "delegate_outcome" {
 		t.Fatalf("tools = %v", tools)
+	}
+}
+
+func TestMCPOutcomeRoundTrip(t *testing.T) {
+	var hits int
+	srv := fakeServer(t, 200, "answer", &hits)
+	d := newDispatcher(t, be("a", "llamacpp", srv.URL, false)+"[[tier]]\nname = \"one\"\nbackends = [\"a\"]\n")
+	got := mcpRun(t, d, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delegate","arguments":{"prompt":"hi"}}}`)
+	blocks := got[0]["result"].(map[string]any)["content"].([]any)
+	if len(blocks) != 2 {
+		t.Fatalf("want answer plus id block, got %v", blocks)
+	}
+	idText := blocks[1].(map[string]any)["text"].(string)
+	id := strings.TrimPrefix(idText, "delegation id: ")
+	if id == idText || id == "" {
+		t.Fatalf("id block = %q", idText)
+	}
+	call := func(id, outcome string) bool {
+		_, isErr := toolText(t, mcpRun(t, d, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"delegate_outcome","arguments":{"id":"`+id+`","outcome":"`+outcome+`"}}}`)[0])
+		return isErr
+	}
+	if call(id, "accepted") || !call("nope", "accepted") || !call(id, "meh") {
+		t.Fatal("outcome validation wrong")
 	}
 }

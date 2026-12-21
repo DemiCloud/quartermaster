@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -50,7 +52,7 @@ func (d dispatcher) order(t policy.Tier, ev []dlog.Event) []string {
 	day := d.now().Truncate(24 * time.Hour).Unix()
 	used := map[string]int{}
 	for _, e := range ev {
-		if e.Tier == t.Name && e.TS >= day {
+		if e.Tier == t.Name && e.TS >= day && e.Skipped == "" && !e.Escalated && e.Outcome == "" {
 			used[e.Agent]++
 		}
 	}
@@ -59,15 +61,37 @@ func (d dispatcher) order(t policy.Tier, ev []dlog.Event) []string {
 }
 
 func (d dispatcher) run(ctx context.Context, prompt string, o delegateOpts, errw io.Writer) (string, error) {
+	text, _, err := d.exec(ctx, prompt, o, errw)
+	return text, err
+}
+
+// newID returns a short random delegation id.
+func newID() string {
+	b := make([]byte, 4)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%x", time.Now().UnixNano()&0xffffffff)
+	}
+	return hex.EncodeToString(b)
+}
+
+// skip records that a backend was passed over, and why.
+func (d dispatcher) skip(id, tier, agent, reason string) {
+	_ = dlog.Append(d.logPath, dlog.Event{TS: d.now().Unix(), Tier: tier, Agent: agent, Skipped: reason, ID: id})
+}
+
+// exec is run plus the delegation id every logged event of this run carries.
+func (d dispatcher) exec(ctx context.Context, prompt string, o delegateOpts, errw io.Writer) (string, string, error) {
 	if o.Tier != "" {
 		found := false
 		for _, t := range d.pol.Tiers {
 			found = found || t.Name == o.Tier
 		}
 		if !found {
-			return "", fmt.Errorf("no tier %q in policy", o.Tier)
+			return "", "", fmt.Errorf("no tier %q in policy", o.Tier)
 		}
 	}
+	id := newID()
+	last := o.Tier // the tier the ladder was last in: where the work escalates from
 	byName := make(map[string]policy.Backend, len(d.pol.Backends))
 	for _, b := range d.pol.Backends {
 		byName[b.Name] = b
@@ -77,25 +101,31 @@ func (d dispatcher) run(ctx context.Context, prompt string, o delegateOpts, errw
 		if o.Tier != "" && t.Name != o.Tier {
 			continue
 		}
+		last = t.Name
 		for _, name := range d.order(t, ev) {
 			b := byName[name]
-			if !backend.Supported(b.Class) || (o.Private && b.PublicOnly) {
+			switch {
+			case !backend.Supported(b.Class):
+				d.skip(id, t.Name, b.Name, "unsupported")
+				continue
+			case o.Private && b.PublicOnly:
+				d.skip(id, t.Name, b.Name, "public_only")
 				continue
 			}
-			text, err := d.try(ctx, t.Name, b, prompt)
+			text, err := d.try(ctx, id, t.Name, b, prompt)
 			if err != nil {
 				fmt.Fprintf(errw, "qm: %s/%s: %v\n", t.Name, b.Name, err)
 				continue
 			}
-			return text, nil
+			return text, id, nil
 		}
 	}
 	cwd, _ := os.Getwd()
-	_ = dlog.Append(d.logPath, dlog.Event{TS: d.now().Unix(), Tier: "free-ask", CWD: filepath.Base(cwd), Escalated: true})
-	return "", errors.New("no eligible backend answered")
+	_ = dlog.Append(d.logPath, dlog.Event{TS: d.now().Unix(), Tier: last, CWD: filepath.Base(cwd), Escalated: true, ID: id})
+	return "", id, errors.New("no eligible backend answered")
 }
 
-func (d dispatcher) try(ctx context.Context, tier string, b policy.Backend, prompt string) (string, error) {
+func (d dispatcher) try(ctx context.Context, id, tier string, b policy.Backend, prompt string) (string, error) {
 	// Touch the marker first: a failed or rate-limited try still counts.
 	_ = os.MkdirAll(d.markerDir, 0o755)
 	_ = os.WriteFile(filepath.Join(d.markerDir, tier), nil, 0o644)
@@ -111,13 +141,14 @@ func (d dispatcher) try(ctx context.Context, tier string, b policy.Backend, prom
 		}
 		v, err := d.store.Resolve(f.ref)
 		if err != nil {
+			d.skip(id, tier, b.Name, "credential")
 			return "", err
 		}
 		*f.dst = v
 		secrets = append(secrets, v)
 	}
 	cwd, _ := os.Getwd()
-	ev := dlog.Event{Tier: tier, Agent: b.Name, Model: b.Model, CWD: filepath.Base(cwd)}
+	ev := dlog.Event{Tier: tier, Agent: b.Name, Model: b.Model, CWD: filepath.Base(cwd), ID: id}
 	res, err := d.client.Chat(ctx, spec, prompt)
 	if err != nil {
 		no := false
@@ -171,11 +202,12 @@ func runDelegate(args []string, in io.Reader, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "qm:", err)
 		return 1
 	}
-	text, err := d.run(context.Background(), string(prompt), delegateOpts{Tier: *tier, Private: *private}, errw)
+	text, id, err := d.exec(context.Background(), string(prompt), delegateOpts{Tier: *tier, Private: *private}, errw)
 	if err != nil {
 		fmt.Fprintln(errw, "qm:", err)
 		return exitNoBackend
 	}
+	fmt.Fprintln(errw, "qm: delegation", id)
 	fmt.Fprintln(out, text)
 	return 0
 }
