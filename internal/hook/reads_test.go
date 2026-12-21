@@ -24,17 +24,36 @@ func TestReadsCheckReads(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if d := ReadsCheck(readIn(cwd, "/a", nil), cfg); d != nil {
+	mid := func(name string) string {
+		p := filepath.Join(cwd, name)
+		if err := os.WriteFile(p, []byte(strings.Repeat("x", 5000)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a, b, c := mid("a"), mid("b"), mid("c")
+	if d := ReadsCheck(readIn(cwd, a, nil), cfg); d != nil {
 		t.Fatalf("1st read denied: %s", d.Reason)
 	}
-	if d := ReadsCheck(readIn(cwd, "/a", nil), cfg); d != nil {
+	if d := ReadsCheck(readIn(cwd, a, nil), cfg); d != nil {
 		t.Fatalf("repeat read of same file denied: %s", d.Reason)
 	}
-	if d := ReadsCheck(readIn(cwd, "/b", nil), cfg); d != nil {
+	if d := ReadsCheck(readIn(cwd, b, nil), cfg); d != nil {
 		t.Fatalf("2nd file denied: %s", d.Reason)
 	}
-	if d := ReadsCheck(readIn(cwd, "/c", nil), cfg); d == nil || !strings.Contains(d.Reason, "3 files") {
+	if d := ReadsCheck(readIn(cwd, c, nil), cfg); d == nil || !strings.Contains(d.Reason, "3 files") {
 		t.Fatalf("3rd file want deny, got %v", d)
+	}
+
+	cfg.StateDir = t.TempDir()
+	for _, n := range []string{"t1", "t2", "t3", "t4"} {
+		p := filepath.Join(cwd, n)
+		if err := os.WriteFile(p, []byte("tiny\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if d := ReadsCheck(readIn(cwd, p, nil), cfg); d != nil {
+			t.Fatalf("tiny file %s denied: %s", n, d.Reason)
+		}
 	}
 
 	cfg.StateDir = t.TempDir()
@@ -53,10 +72,16 @@ func TestReadsCheckReads(t *testing.T) {
 func TestReadsCheckWindowExpires(t *testing.T) {
 	cwd := t.TempDir()
 	cfg := Reads{StateDir: t.TempDir(), Now: time.Now().Add(-20 * time.Minute)}
-	ReadsCheck(readIn(cwd, "/a", nil), cfg)
-	ReadsCheck(readIn(cwd, "/b", nil), cfg)
+	for _, n := range []string{"a", "b", "c"} {
+		p := filepath.Join(cwd, n)
+		if err := os.WriteFile(p, []byte(strings.Repeat("x", 9000)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ReadsCheck(readIn(cwd, filepath.Join(cwd, "a"), nil), cfg)
+	ReadsCheck(readIn(cwd, filepath.Join(cwd, "b"), nil), cfg)
 	cfg.Now = time.Now()
-	if d := ReadsCheck(readIn(cwd, "/c", nil), cfg); d != nil {
+	if d := ReadsCheck(readIn(cwd, filepath.Join(cwd, "c"), nil), cfg); d != nil {
 		t.Fatalf("old reads should have expired: %s", d.Reason)
 	}
 }

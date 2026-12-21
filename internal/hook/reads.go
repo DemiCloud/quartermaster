@@ -20,22 +20,27 @@ type Reads struct {
 	MaxLines    int           // Read limit that triggers denial; default 300
 	MaxBytes    int64         // size of an unbounded Read that triggers denial; default 30000
 	MaxEditLine int           // Edit/Write lines that trigger denial; default 20
+	FilesBytes  int64         // bytes across MaxFiles distinct reads before denial; default 12000 (~300 lines)
 }
 
 type readEntry struct {
 	T    float64
 	Path string
+	Size int64 // bytes the Read could return; 0 if unknown
 }
 
-func (e readEntry) MarshalJSON() ([]byte, error) { return json.Marshal([]any{e.T, e.Path}) }
+func (e readEntry) MarshalJSON() ([]byte, error) { return json.Marshal([]any{e.T, e.Path, e.Size}) }
 
 func (e *readEntry) UnmarshalJSON(b []byte) error {
 	var v []json.RawMessage
-	if err := json.Unmarshal(b, &v); err != nil || len(v) != 2 {
+	if err := json.Unmarshal(b, &v); err != nil || len(v) < 2 {
 		return fmt.Errorf("bad entry")
 	}
 	if err := json.Unmarshal(v[0], &e.T); err != nil {
 		return err
+	}
+	if len(v) > 2 {
+		_ = json.Unmarshal(v[2], &e.Size)
 	}
 	return json.Unmarshal(v[1], &e.Path)
 }
@@ -134,7 +139,7 @@ func readWhy(in Input, c Reads, path string, now time.Time) string {
 			}
 		}
 		if !found {
-			seen = append(seen, readEntry{T: float64(now.Unix()), Path: path})
+			seen = append(seen, readEntry{T: float64(now.Unix()), Path: path, Size: readSize(path, num(in.ToolInput["limit"]))})
 		}
 		if b, err := json.Marshal(seen); err == nil && os.MkdirAll(c.StateDir, 0o755) == nil {
 			_ = os.WriteFile(st, b, 0o644)
@@ -142,7 +147,7 @@ func readWhy(in Input, c Reads, path string, now time.Time) string {
 	}
 	limit := num(in.ToolInput["limit"])
 	switch {
-	case len(seen) >= orInt(c.MaxFiles, 3):
+	case len(seen) >= orInt(c.MaxFiles, 3) && totalSize(seen) >= int64(orInt(int(c.FilesBytes), 12000)):
 		return fmt.Sprintf("%d files read in %d min", len(seen), int(window.Minutes()))
 	case limit >= orInt(c.MaxLines, 300):
 		return "300+ line read"
@@ -152,4 +157,25 @@ func readWhy(in Input, c Reads, path string, now time.Time) string {
 		}
 	}
 	return ""
+}
+
+// readSize estimates the bytes a Read returns: the file size, capped at
+// about 40 bytes a line when a limit is given.
+func readSize(path string, limit int) int64 {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	if n := int64(limit) * 40; limit > 0 && n < fi.Size() {
+		return n
+	}
+	return fi.Size()
+}
+
+func totalSize(es []readEntry) int64 {
+	var n int64
+	for _, e := range es {
+		n += e.Size
+	}
+	return n
 }
