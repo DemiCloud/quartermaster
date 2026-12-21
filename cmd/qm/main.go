@@ -11,6 +11,7 @@ import (
 
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/hook"
+	"github.com/demicloud/quartermaster/internal/policy"
 	"github.com/demicloud/quartermaster/internal/stats"
 	"github.com/demicloud/quartermaster/internal/version"
 )
@@ -22,6 +23,7 @@ commands:
   hook pretool-agent   PreToolUse ladder check (stdin JSON)
   hook posttool        PostToolUse usage recorder (stdin JSON)
   stats                delegation report
+  policy check         validate ladder.toml
   version              print version
 `
 
@@ -43,6 +45,8 @@ func run(args []string, in io.Reader, out, errw io.Writer) int {
 		return 0
 	case "stats":
 		return runStats(args[1:], out, errw)
+	case "policy":
+		return runPolicy(args[1:], out, errw)
 	case "hook":
 		return runHook(args[1:], in, out)
 	}
@@ -87,11 +91,46 @@ func runHook(args []string, in io.Reader, out io.Writer) int {
 	}
 	switch args[0] {
 	case "pretool-agent":
-		if d := hook.LadderCheck(inp, hook.Markers{Dir: hook.DefaultMarkerDir(), Now: time.Now()}); d != nil {
+		if d := hook.LadderCheck(inp, markers()); d != nil {
 			out.Write(d.JSON())
 		}
 	case "posttool":
 		_ = hook.Record(inp, dlog.DefaultPath())
 	}
+	return 0
+}
+
+// markers builds the ladder thresholds from the policy; a bad policy
+// falls back to defaults so enforcement never silently turns off.
+func markers() hook.Markers {
+	p, err := policy.Load(policy.DefaultPath())
+	if err != nil {
+		p = policy.Default()
+	}
+	return hook.Markers{
+		Dir:             hook.DefaultMarkerDir(),
+		Now:             time.Now(),
+		LocalWindow:     p.Ladder.LocalWindow.D(),
+		FreeWindow:      p.Ladder.FreeWindow.D(),
+		SkipLocalWindow: p.Ladder.SkipLocalWindow.D(),
+		Exempt:          p.Ladder.ExemptAgents,
+	}
+}
+
+func runPolicy(args []string, out, errw io.Writer) int {
+	if len(args) != 1 || args[0] != "check" {
+		fmt.Fprintln(errw, "usage: qm policy check")
+		return 2
+	}
+	path := policy.DefaultPath()
+	if _, err := policy.Load(path); err != nil {
+		fmt.Fprintln(errw, "qm:", err)
+		return 1
+	}
+	if _, err := os.Stat(path); err != nil {
+		fmt.Fprintf(out, "no policy file at %s; defaults are valid\n", path)
+		return 0
+	}
+	fmt.Fprintf(out, "%s: ok\n", path)
 	return 0
 }

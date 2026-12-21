@@ -11,6 +11,28 @@ import (
 type Markers struct {
 	Dir string
 	Now time.Time
+	// Zero values fall back to the defaults (30m, 30m, 12h, built-in exempt list).
+	LocalWindow, FreeWindow, SkipLocalWindow time.Duration
+	Exempt                                   []string
+}
+
+func orDefault(d, def time.Duration) time.Duration {
+	if d <= 0 {
+		return def
+	}
+	return d
+}
+
+func (m Markers) exempt(agent string) bool {
+	if m.Exempt == nil {
+		return exemptAgents[agent]
+	}
+	for _, e := range m.Exempt {
+		if e == agent {
+			return true
+		}
+	}
+	return false
 }
 
 // DefaultMarkerDir returns the default marker directory, ~/.cache/ladder.
@@ -64,12 +86,12 @@ func (m Markers) fresh(name string, window time.Duration) bool {
 // It returns nil to allow, or a Decision denying the spawn.
 func LadderCheck(in Input, m Markers) *Decision {
 	if in.ToolInput != nil {
-		if st, ok := in.ToolInput["subagent_type"].(string); ok && exemptAgents[st] {
+		if st, ok := in.ToolInput["subagent_type"].(string); ok && m.exempt(st) {
 			return nil
 		}
 	}
-	localOK := m.fresh("local", 30*time.Minute) || m.fresh("skip-local", 12*time.Hour)
-	freeOK := m.fresh("free", 30*time.Minute)
+	localOK := m.fresh("local", orDefault(m.LocalWindow, 30*time.Minute)) || m.fresh("skip-local", orDefault(m.SkipLocalWindow, 12*time.Hour))
+	freeOK := m.fresh("free", orDefault(m.FreeWindow, 30*time.Minute))
 	if localOK && freeOK {
 		return nil
 	}
