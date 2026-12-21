@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,5 +61,49 @@ func TestAuthUsageErrors(t *testing.T) {
 	}
 	if code, _, _ := runQM(t, "", "auth", "set", "x"); code != 1 {
 		t.Error("set with empty stdin should fail")
+	}
+}
+
+func TestAuthTest(t *testing.T) {
+	const secret = "sk-test-secret"
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		if gotAuth != "Bearer "+secret {
+			w.WriteHeader(401)
+			w.Write([]byte("rejected " + gotAuth))
+			return
+		}
+		w.Write([]byte(`{"choices":[{"message":{"content":"OK"}}],"usage":{"prompt_tokens":5,"completion_tokens":1}}`))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	pf := filepath.Join(dir, "ladder.toml")
+	t.Setenv("QM_POLICY", pf)
+	t.Setenv("QM_CREDENTIALS", filepath.Join(dir, "c.json"))
+	body := "[[backend]]\nname = \"svc\"\nclass = \"openai\"\nurl = \"" + srv.URL + "\"\nmodel = \"m\"\ncredential = \"store:svc\"\n" +
+		"[[backend]]\nname = \"nb\"\nclass = \"kaggle\"\nmodel = \"m\"\n" +
+		"[[tier]]\nname = \"t\"\nbackends = [\"svc\", \"nb\"]\n"
+	os.WriteFile(pf, []byte(body), 0o600)
+
+	if code, _, _ := runQM(t, "", "auth", "test", "svc"); code != 1 {
+		t.Fatalf("missing credential should fail, got %d", code)
+	}
+	runQM(t, "wrong-key\n", "auth", "set", "svc")
+	code, out, e := runQM(t, "", "auth", "test", "svc")
+	if code != 1 || strings.Contains(out+e, "wrong-key") {
+		t.Fatalf("bad key: code=%d out=%q err=%q", code, out, e)
+	}
+	runQM(t, secret+"\n", "auth", "set", "svc")
+	code, out, e = runQM(t, "", "auth", "test", "svc")
+	if code != 0 || !strings.Contains(out, "svc: ok") || strings.Contains(out+e, secret) {
+		t.Fatalf("good key: code=%d out=%q err=%q", code, out, e)
+	}
+	if code, _, e := runQM(t, "", "auth", "test", "nb"); code != 1 || !strings.Contains(e, "no adapter") {
+		t.Fatalf("unsupported class: %d %q", code, e)
+	}
+	if code, _, _ := runQM(t, "", "auth", "test", "ghost"); code != 1 {
+		t.Fatalf("unknown backend: %d", code)
 	}
 }
