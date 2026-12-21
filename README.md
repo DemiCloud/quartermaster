@@ -15,6 +15,8 @@ Requires Go 1.25. Builds are static (`CGO_ENABLED=0`).
     make build      # -> build/qm
     make install    # copy to ~/.local/bin
 
+`qm-ui` is an optional DemiGlass window onto the inventory and delegation log.
+
 ## Use
 
     qm policy check      # validate ~/.config/quartermaster/ladder.toml
