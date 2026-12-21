@@ -407,3 +407,53 @@ func TestDurationRoundTrip(t *testing.T) {
 		t.Fatal("UnmarshalText(bad) succeeded, want error")
 	}
 }
+
+func TestParseDeepSeekTierBetweenFreeAndHaiku(t *testing.T) {
+	const doc = `
+[[backend]]
+name = "gemini"
+class = "openai"
+url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+model = "gemini-flash-latest"
+credential = "store:gemini"
+public_only = true
+[[backend]]
+name = "deepseek"
+class = "openai"
+url = "https://api.deepseek.com"
+model = "deepseek-flash"
+credential = "store:deepseek"
+public_only = true
+[[backend]]
+name = "claude-haiku"
+class = "claude"
+model = "haiku"
+
+[[tier]]
+name = "free"
+backends = ["gemini"]
+required = true
+[[tier]]
+name = "cheap"
+backends = ["deepseek"]
+[[tier]]
+name = "haiku"
+backends = ["claude-haiku"]
+`
+	got, err := Parse(strings.NewReader(doc))
+	if err != nil {
+		t.Fatalf("Parse error: %v", err)
+	}
+	var names []string
+	for _, tier := range got.Tiers {
+		names = append(names, tier.Name)
+	}
+	if want := []string{"free", "cheap", "haiku"}; !reflect.DeepEqual(names, want) {
+		t.Fatalf("tier order = %v, want %v", names, want)
+	}
+	for _, b := range got.Backends {
+		if b.Name == "deepseek" && !b.PublicOnly {
+			t.Fatal("deepseek backend must be public_only")
+		}
+	}
+}
