@@ -14,6 +14,11 @@ type Input struct {
 	AgentType    string         `json:"agent_type"`
 	AgentID      string         `json:"agent_id"`
 	SessionID    string         `json:"session_id"`
+
+	Prompt               string `json:"prompt"`
+	StopHookActive       bool   `json:"stop_hook_active"`
+	LastAssistantMessage string `json:"last_assistant_message"`
+	TranscriptPath       string `json:"transcript_path"`
 }
 
 // Command returns tool_input.command, or "" if absent.

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/spf13/pflag"
@@ -28,6 +29,10 @@ commands:
   hook pretool-edit    PreToolUse per-language rules (stdin JSON)
   hook pretool-bash    PreToolUse deny shell file I/O (stdin JSON)
   hook pretool-file    PreToolUse Read/Edit/Write checkpoint (stdin JSON)
+  hook autonomous-start  UserPromptSubmit arm/disarm autonomous mode (stdin JSON)
+  hook autonomous-stop   Stop: keep working while autonomous mode is armed (stdin JSON)
+  hook checkpoint-stop   Stop: write a handoff at large context (stdin JSON)
+  hook session-handoff   SessionStart: inject .scratch/HANDOFF.md (stdin JSON)
   rules list|add|edit  manage per-language rules
   lint context         check CLAUDE.md/AGENTS.md size and duplicate lines
   delegate             run stdin prompt down the tier ladder
@@ -183,12 +188,37 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 		if t != "" {
 			out.Write(hook.ContextJSON(t))
 		}
+	case "autonomous-start":
+		out.Write(hook.AutonomousStart(inp, sessionConfig()))
+	case "autonomous-stop":
+		out.Write(hook.AutonomousStop(inp, sessionConfig()))
+	case "checkpoint-stop":
+		out.Write(hook.CheckpointStop(inp, sessionConfig()))
+	case "session-handoff":
+		out.Write(hook.HandoffStart(inp, sessionConfig()))
 	case "posttool":
 		if err := hook.Record(inp, dlog.DefaultPath()); err != nil {
 			hookEvent(name, dlog.Error, "", "record: "+err.Error())
 		}
 	}
 	return 0
+}
+
+// sessionConfig builds the session-hook settings; QM_CHECKPOINT_MIN (tokens),
+// QM_CHECKPOINT_ANY (tokens) and QM_CHECKPOINT_COOLDOWN (seconds) tune it.
+func sessionConfig() hook.Session {
+	home, _ := os.UserHomeDir()
+	n := func(k string) int {
+		v, _ := strconv.Atoi(os.Getenv(k))
+		return v
+	}
+	return hook.Session{
+		StateDir: stateDefault(),
+		Home:     home,
+		Min:      n("QM_CHECKPOINT_MIN"),
+		Any:      n("QM_CHECKPOINT_ANY"),
+		Cooldown: time.Duration(n("QM_CHECKPOINT_COOLDOWN")) * time.Second,
+	}
 }
 
 // hookEvent logs a hook deny or error, best-effort: a failed write is dropped
