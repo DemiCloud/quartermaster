@@ -372,3 +372,21 @@ func TestRenderRuleCounts(t *testing.T) {
 		t.Fatalf("rules line missing:\n%s", b.String())
 	}
 }
+
+func TestRenderReworkSignal(t *testing.T) {
+	ev := []dlog.Event{
+		{TS: 1, Hook: "pretool-file", Verdict: dlog.Rework, Rule: "same-path"},
+		{TS: 2, Hook: "pretool-file", Verdict: dlog.Rework, Rule: "same-path"},
+	}
+	var b strings.Builder
+	Render(&b, ev, false, testOpts)
+	got := b.String()
+	if !strings.Contains(got, "inferred (weak, unattributed): 2 same-path rework signals") {
+		t.Fatalf("rework line missing:\n%s", got)
+	}
+	b.Reset()
+	Render(&b, nil, false, testOpts)
+	if strings.Contains(b.String(), "rework signals") {
+		t.Errorf("rework line shown without signals:\n%s", b.String())
+	}
+}
