@@ -1,0 +1,88 @@
+package main
+
+import (
+	"strings"
+
+	"github.com/DemiCloud/DemiGlass/ui"
+	"github.com/demicloud/quartermaster/internal/inventory"
+	"github.com/demicloud/quartermaster/internal/version"
+)
+
+// menus is the menu bar that doubles as the title row.
+func (w *window) menus() []ui.Menu {
+	return []ui.Menu{
+		{Label: "&File", Items: []ui.MenuItem{
+			{Label: "&Refresh", Shortcut: "F5", Do: w.reload},
+			{Separator: true},
+			{Label: "&Quit", Do: w.app.Quit},
+		}},
+		{Label: "&Edit", Items: w.editMenu()},
+		{Label: "&View", Items: w.viewMenu()},
+		{Label: "&Help", Items: []ui.MenuItem{
+			{Label: "&About Quartermaster", Do: func() {
+				w.app.About(ui.AboutInfo{Name: "Quartermaster", Version: version.Print(), Description: "Window onto qm's inventory and delegation log"})
+			}},
+		}},
+	}
+}
+
+// table is the selected tab's table, or nil on the Policy tab.
+func (w *window) table() *ui.Table {
+	if w.tabs.Selected >= len(w.tables) {
+		return nil
+	}
+	return &w.tables[w.tabs.Selected]
+}
+
+// editMenu offers what can be done to the selected row.
+func (w *window) editMenu() []ui.MenuItem {
+	t := w.table()
+	if t == nil {
+		return []ui.MenuItem{{Label: "Nothing to edit", Disabled: true}}
+	}
+	row := t.Cursor()
+	if len(t.Selected()) == 0 {
+		row = -1
+	}
+	return w.rowMenu(w.tabs.Selected, row)
+}
+
+// rowMenu is the menu for a row of tab i (-1 for none): plugin on/off where it
+// applies, then the copy items. It serves both the Edit menu and right-click.
+func (w *window) rowMenu(i, row int) []ui.MenuItem {
+	var items []ui.MenuItem
+	if i < len(kinds) && kinds[i].kind == inventory.Plugin && row >= 0 && row < len(w.rows[i]) {
+		label := "&Disable"
+		if w.rows[i][row][1] == "off" {
+			label = "&Enable"
+		}
+		items = append(items, ui.MenuItem{Label: label, Do: func() { w.togglePlugin(i, row) }}, ui.MenuItem{Separator: true})
+	}
+	t := &w.tables[i]
+	return append(items,
+		ui.MenuItem{Label: "Copy &row", Disabled: row < 0, Do: func() { w.copyRows(t, true) }},
+		ui.MenuItem{Label: "Copy &all shown", Do: func() { w.copyRows(t, false) }},
+	)
+}
+
+// copyRows puts the selected (or all shown) rows on the clipboard as TSV.
+func (w *window) copyRows(t *ui.Table, selectedOnly bool) {
+	var b strings.Builder
+	for _, r := range t.Rows(selectedOnly) {
+		b.WriteString(strings.Join(r, "\t"))
+		b.WriteByte('\n')
+	}
+	w.app.SetClipboard(b.String())
+}
+
+func (w *window) viewMenu() []ui.MenuItem {
+	var items []ui.MenuItem
+	for i, title := range w.tabs.Titles {
+		i := i
+		items = append(items, ui.MenuItem{Label: title, Radio: true, Checked: i == w.tabs.Selected, Do: func() { w.tabs.Select(i) }})
+	}
+	if t := w.table(); t != nil {
+		items = append(items, ui.MenuItem{Separator: true}, ui.MenuItem{Label: "&Columns", Sub: t.ColumnItems()})
+	}
+	return items
+}

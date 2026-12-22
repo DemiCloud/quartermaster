@@ -31,6 +31,8 @@ var kinds = []struct{ title, kind string }{
 type window struct {
 	app             *ui.App
 	tabs            ui.Tabs
+	menu            ui.MenuBar
+	title           ui.TitleBar
 	find            ui.Field
 	bar             ui.StatusBar
 	tables          []ui.Table // one per kind, then delegation, sup, outcomes, rework
@@ -86,18 +88,7 @@ func (w *window) init() {
 			},
 		}
 		if k.kind == inventory.Plugin {
-			t := &w.tables[i]
-			t.OnOpen = func(r int) { w.togglePlugin(i, r) }
-			t.OnMenu = func(r int) []ui.MenuItem {
-				if r < 0 {
-					return nil
-				}
-				label := "Disable"
-				if w.rows[i][r][1] == "off" {
-					label = "Enable"
-				}
-				return []ui.MenuItem{{Label: label, Do: func() { w.togglePlugin(i, r) }}}
-			}
+			w.tables[i].OnOpen = func(r int) { w.togglePlugin(i, r) }
 		}
 	}
 	d := len(kinds)
@@ -162,6 +153,11 @@ func (w *window) init() {
 	w.simTool.Placeholder = "Tool"
 	w.simArg.Placeholder = "Command (Bash) or file path"
 	w.simTool.OnEnter, w.simArg.OnEnter = w.runSim, w.runSim
+	w.title = ui.TitleBar{Menu: &w.menu, Tip: "Quartermaster"}
+	for i := range w.tables {
+		i := i
+		w.tables[i].OnMenu = func(r int) []ui.MenuItem { return w.rowMenu(i, r) }
+	}
 	w.reload()
 }
 
@@ -236,7 +232,14 @@ func (w *window) togglePlugin(tab, row int) {
 	}
 }
 
+// HitTest is the window's ui.Config.HitTest: the menu row doubles as the title bar.
+func (w *window) HitTest(x, y int32) int { return w.title.HitTest(x, y) }
+
 func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
+	w.menu.Menus = w.menus()
+	th := c.Rows(36, 1)
+	w.title.Draw(c, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: th})
+	r = ui.Rect{X: r.X, Y: r.Y + th, W: r.W, H: r.H - th}
 	h := w.bar.Height(c)
 	fh := c.RowHeight() + c.Rows(8, 0)
 	parts := ui.Down(r, 0, ui.Flex(1), ui.Fixed(h))
@@ -266,6 +269,13 @@ func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
 }
 
 func (w *window) Event(e ui.Event) bool {
+	if w.menu.Event(e) {
+		return true
+	}
+	if e.Kind == ui.EventKey && e.Key == ui.KeyF5 {
+		w.reload()
+		return true
+	}
 	if w.tabs.Event(e) {
 		return true
 	}
@@ -299,6 +309,9 @@ func main() {
 		MinSize: ui.Size{W: 480, H: 280},
 		Root:    w,
 		Hidden:  true,
+
+		Borderless: true,
+		HitTest:    w.HitTest,
 	})
 	stop := w.app.Every(5*time.Second, w.reload)
 	defer stop()
