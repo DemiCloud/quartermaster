@@ -42,6 +42,7 @@ commands:
   inventory            list skills, agents, plugins, MCP servers, hooks
   stats                delegation report
   policy check         validate ladder.toml
+  policy simulate      dry-run the hooks on a tool call
   auth set|list|rm     manage backend credentials
   install              add qm hooks to settings.json
   uninstall            remove only what qm installed
@@ -82,7 +83,7 @@ func run(args []string, in io.Reader, out, errw io.Writer) int {
 	case "auth":
 		return runAuth(args[1:], in, out, errw)
 	case "policy":
-		return runPolicy(args[1:], out, errw)
+		return runPolicy(args[1:], in, out, errw)
 	case "rules":
 		return runRules(args[1:], out, errw)
 	case "lint":
@@ -174,14 +175,10 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 		}
 	}
 	switch name {
-	case "pretool-agent":
-		verdict(hook.LadderDecide(inp, markers()))
-	case "pretool-bash":
-		verdict(hook.BuiltinDecide(inp.Command()))
-	case "pretool-file":
-		d, bypassed := hook.ReadsDecide(inp, hook.Reads{StateDir: filepath.Join(stateDefault(), "ladder-reads")})
+	case "pretool-agent", "pretool-bash", "pretool-file":
+		d, bypassed, _ := pretoolDecide(name, inp, filepath.Join(stateDefault(), "ladder-reads"))
 		verdict(d, bypassed)
-		if d == nil {
+		if name == "pretool-file" && d == nil {
 			if id := hook.TouchCheck(inp, hook.Touch{StateDir: filepath.Join(stateDefault(), "ladder-touch")}); id != "" {
 				_ = dlog.Append(dlog.DefaultPath(), dlog.Event{Hook: name, Verdict: dlog.Rework, Rule: "same-path", AgentID: id})
 			}
@@ -322,9 +319,12 @@ func statsOptions(p policy.Policy) stats.Options {
 	return o
 }
 
-func runPolicy(args []string, out, errw io.Writer) int {
+func runPolicy(args []string, in io.Reader, out, errw io.Writer) int {
+	if len(args) > 0 && args[0] == "simulate" {
+		return runSimulate(args[1:], in, out, errw)
+	}
 	if len(args) != 1 || args[0] != "check" {
-		fmt.Fprintln(errw, "usage: qm policy check")
+		fmt.Fprintln(errw, "usage: qm policy check | simulate")
 		return 2
 	}
 	path := policy.DefaultPath()
