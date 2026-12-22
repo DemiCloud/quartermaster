@@ -13,6 +13,7 @@ A delegation run has one `id`, shared by every event it produces. Events of a ru
 | escalation | `id`, `escalated=true`; the run fell through every tier | shipped |
 | class | `class` on attempt and escalation rows: caller-declared (`--class`, MCP `class`), `[a-z0-9_-]{1,24}`; never inferred | shipped |
 | outcome | `id`, `outcome` = accepted / reworked / rejected, reported after the fact (`qm outcome`, MCP) | shipped |
+| verified | on an outcome: `verified` (pointer bool) and `check_by`, set by `qm outcome --check CMD [--check-by WHO]`; qm runs CMD via `sh -c` and records exit 0. CLI only, not MCP; worker-authored checks are discounted | shipped |
 | hook | `hook`, `verdict`, `rule`; no `id` | shipped |
 
 Escalation within a run is flat: later attempts share the `id`. There is no `parent_id`; add one only
@@ -24,8 +25,6 @@ Needed to learn which strategies work. Each is optional and additive.
 
 | Field | Meaning | Reliability |
 |---|---|---|
-| `verified` | pointer bool: the check command exited 0, recorded by qm | highest |
-| `check_by` | who wrote the check: preexisting / supervisor / worker; worker-authored checks are discounted | |
 | `method` | on an outcome: explicit or inferred (no rework of the same paths within N turns) | inferred is weakest; always label it |
 | `sup` | supervisor model that issued the delegation | |
 
