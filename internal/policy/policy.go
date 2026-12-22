@@ -44,7 +44,8 @@ type Ladder struct {
 	Window       Duration `toml:"window"`
 	SkipWindow   Duration `toml:"skip_window"`
 	ExemptAgents []string `toml:"exempt_agents"`
-	Shadow       bool     `toml:"shadow"` // log would_deny instead of denying
+	Shadow       bool     `toml:"shadow"`   // log would_deny instead of denying
+	Baseline     string   `toml:"baseline"` // tier whose price the offloaded work would otherwise have cost; empty disables savings
 }
 
 // Backend is one configured connection: an instance of a backend class
@@ -72,6 +73,8 @@ type Tier struct {
 	For      []string `toml:"for"`
 	Required bool     `toml:"required"`
 	Window   Duration `toml:"window"`
+	PriceIn  float64  `toml:"price_in"`  // USD per million input tokens; 0 means free or unpriced
+	PriceOut float64  `toml:"price_out"` // USD per million output tokens
 }
 
 // Escalation holds retry and dispatch limits.
@@ -289,6 +292,9 @@ func (p Policy) Validate() error {
 		if strings.ContainsAny(t.Name, `/\`) || t.Name == "." || t.Name == ".." {
 			return fmt.Errorf("policy: tier[%d] (%s): name is used as a marker file and must not contain path separators", i, t.Name)
 		}
+		if t.PriceIn < 0 || t.PriceOut < 0 {
+			return fmt.Errorf("policy: tier[%d] (%s): price_in and price_out must be >= 0", i, t.Name)
+		}
 		if t.Window.D() < 0 {
 			return fmt.Errorf("policy: tier[%d] (%s): window must be >= 0", i, t.Name)
 		}
@@ -310,6 +316,9 @@ func (p Policy) Validate() error {
 		}
 	}
 
+	if p.Ladder.Baseline != "" && !tiers[p.Ladder.Baseline] {
+		return fmt.Errorf("policy: ladder.baseline %q is not a tier", p.Ladder.Baseline)
+	}
 	if p.Escalation.MaxAttemptsPerUnit < 1 {
 		return fmt.Errorf("policy: escalation.max_attempts_per_unit must be >= 1 (got %d)", p.Escalation.MaxAttemptsPerUnit)
 	}
