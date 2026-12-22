@@ -42,6 +42,9 @@ func TestRecordChecked(t *testing.T) {
 			if (last.Verified == nil) != (tc.wantVerified == nil) || (last.Verified != nil && *last.Verified != *tc.wantVerified) {
 				t.Errorf("verified = %v, want %v", last.Verified, tc.wantVerified)
 			}
+			if last.Method != dlog.MethodExplicit {
+				t.Errorf("method = %q, want %q", last.Method, dlog.MethodExplicit)
+			}
 			if last.CheckBy != tc.wantBy {
 				t.Errorf("check_by = %q, want %q", last.CheckBy, tc.wantBy)
 			}

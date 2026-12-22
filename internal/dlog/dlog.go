@@ -30,6 +30,7 @@ type Event struct {
 	Outcome   string  `json:"outcome,omitempty"`  // accepted, reworked or rejected; reported after the fact
 	Verified  *bool   `json:"verified,omitempty"` // outcome events: the check command exited 0, as run by qm
 	CheckBy   string  `json:"check_by,omitempty"` // who wrote the check: preexisting, supervisor or worker
+	Method    string  `json:"method,omitempty"`   // outcome events: how it was judged, explicit or inferred
 	Hook      string  `json:"hook,omitempty"`     // hook name (pretool-bash, ...); set only on hook events
 	Verdict   string  `json:"verdict,omitempty"`  // deny, bypass or error; set only on hook events
 	Rule      string  `json:"rule,omitempty"`     // rule that denied or would have denied; hook events only
@@ -53,6 +54,13 @@ const (
 
 // ValidOutcome reports whether s is one of the reportable outcomes.
 func ValidOutcome(s string) bool { return s == Accepted || s == Reworked || s == Rejected }
+
+// How an outcome was judged. Inferred is the weakest signal; readers must
+// never mix it with explicit reports unlabeled.
+const (
+	MethodExplicit = "explicit"
+	MethodInferred = "inferred"
+)
 
 // Authors of a check command.
 const (
