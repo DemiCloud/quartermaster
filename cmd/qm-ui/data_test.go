@@ -83,3 +83,87 @@ func TestSimulate(t *testing.T) {
 		t.Error("missing binary: want error")
 	}
 }
+
+func testRunLog() []dlog.Event {
+	yes, no := true, false
+	return []dlog.Event{
+		{TS: 1, Tier: "local", ID: "a", Sup: "opus", Class: "read", Escalated: true},
+		{TS: 2, Tier: "groq", ID: "a", Sup: "opus", Class: "read"},
+		{TS: 3, Tier: "local", ID: "b", Sup: "opus"},
+		{TS: 4, Tier: "local", ID: "c"},
+		{TS: 5, Tier: "claude-sub", ID: "d", AgentID: "ag1"},
+		{TS: 6, ID: "a", Outcome: dlog.Reworked, Method: dlog.MethodExplicit, Verified: &no, CheckBy: dlog.CheckSupervisor},
+		{TS: 7, ID: "a", Outcome: dlog.Accepted, Method: dlog.MethodExplicit, Verified: &yes, CheckBy: dlog.CheckWorker},
+		{TS: 8, ID: "b", Outcome: dlog.Rejected, Method: dlog.MethodExplicit},
+		{TS: 9, ID: "b", Outcome: dlog.Rejected, Method: dlog.MethodExplicit},
+		{TS: 10, ID: "c", Outcome: dlog.Accepted, Verified: &yes},
+		{TS: 11, ID: "c", Outcome: dlog.Accepted}, // no check: clears Verified
+		{TS: 12, Hook: "rework", Verdict: dlog.Rework, Rule: "same-path", AgentID: "ag1"},
+		{TS: 13, Hook: "rework", Verdict: dlog.Rework, Rule: "same-path", AgentID: "ag9"},
+		{TS: 14, Hook: "pretool-bash", Verdict: dlog.Deny, Rule: "x"},
+	}
+}
+
+func TestSupRows(t *testing.T) {
+	got := supRows(testRunLog())
+	want := []supRow{
+		{Sup: "-", Runs: 2, Accepted: 1},
+		{Sup: "opus", Runs: 2, Accepted: 1, Rejected: 1},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if got := supRows(nil); len(got) != 0 {
+		t.Errorf("empty log: got %v", got)
+	}
+}
+
+func TestOutcomeRows(t *testing.T) {
+	yes := true
+	got := outcomeRows(testRunLog())
+	want := []outcomeRow{
+		{TS: 11, ID: "c", Tier: "local", Outcome: dlog.Accepted},
+		{TS: 9, ID: "b", Tier: "local", Sup: "opus", Outcome: dlog.Rejected, Method: dlog.MethodExplicit},
+		{TS: 7, ID: "a", Tier: "groq", Class: "read", Sup: "opus", Outcome: dlog.Accepted, Method: dlog.MethodExplicit, Verified: &yes, CheckBy: dlog.CheckWorker},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	cells := got[2].cells()
+	if cells[2] != "groq" || cells[7] != "yes" || cells[8] != "worker" {
+		t.Errorf("cells: %v", cells)
+	}
+	if v := got[0].cells()[7]; v != "-" {
+		t.Errorf("unverified cell: %q", v)
+	}
+}
+
+func TestCoverage(t *testing.T) {
+	tests := []struct {
+		name string
+		ev   []dlog.Event
+		want string
+	}{
+		{"empty", nil, "0 of 0 delegations rated"},
+		{"mixed", testRunLog(), "3 of 4 delegations rated"},
+	}
+	for _, tc := range tests {
+		if got := coverage(tc.ev); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestReworkRows(t *testing.T) {
+	got := reworkRows(testRunLog())
+	want := []reworkRow{
+		{TS: 13, AgentID: "ag9", Rule: "same-path"},
+		{TS: 12, AgentID: "ag1", Rule: "same-path", Matched: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if c := got[1].cells(); c[2] != "yes" || c[3] != "same-path" {
+		t.Errorf("cells: %v", c)
+	}
+}

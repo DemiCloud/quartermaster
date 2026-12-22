@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/inventory"
@@ -120,4 +121,207 @@ func simulate(bin, tool, arg string) (string, error) {
 		return "", fmt.Errorf("%s", res)
 	}
 	return res, nil
+}
+
+// supRow is one supervisor label's run and outcome totals.
+type supRow struct {
+	Sup                                string
+	Runs, Accepted, Reworked, Rejected int
+}
+
+// runInfo is what the log says about one delegation id.
+type runInfo struct {
+	class, sup, answered, outcome string
+	answeredSet                   bool
+}
+
+// runsOf folds events into per-id run facts, mirroring internal/stats: the
+// last non-empty class and sup win, the answer is the last successful
+// attempt, and the last outcome event decides the outcome.
+func runsOf(ev []dlog.Event) map[string]*runInfo {
+	m := map[string]*runInfo{}
+	for _, e := range ev {
+		if e.Hook != "" || e.ID == "" {
+			continue
+		}
+		r := m[e.ID]
+		if r == nil {
+			r = &runInfo{}
+			m[e.ID] = r
+		}
+		if e.Outcome != "" {
+			r.outcome = e.Outcome
+			continue
+		}
+		if e.Class != "" {
+			r.class = e.Class
+		}
+		if e.Sup != "" {
+			r.sup = e.Sup
+		}
+		if e.Skipped == "" && !e.Escalated && !e.Failed() {
+			r.answered, r.answeredSet = e.Tier, true
+		}
+	}
+	return m
+}
+
+// supRows totals runs by supervisor label, busiest first. Outcomes count only
+// for answered runs; runs with no label show as "-".
+func supRows(ev []dlog.Event) []supRow {
+	m := map[string]*supRow{}
+	for _, r := range runsOf(ev) {
+		if r.outcome == "" && !r.answeredSet && r.sup == "" && r.class == "" {
+			continue // outcome-only id: no run behind it
+		}
+		label := r.sup
+		if label == "" {
+			label = "-"
+		}
+		s := m[label]
+		if s == nil {
+			s = &supRow{Sup: label}
+			m[label] = s
+		}
+		s.Runs++
+		if !r.answeredSet {
+			continue
+		}
+		switch r.outcome {
+		case dlog.Accepted:
+			s.Accepted++
+		case dlog.Reworked:
+			s.Reworked++
+		case dlog.Rejected:
+			s.Rejected++
+		}
+	}
+	out := make([]supRow, 0, len(m))
+	for _, s := range m {
+		out = append(out, *s)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Runs != out[j].Runs {
+			return out[i].Runs > out[j].Runs
+		}
+		return out[i].Sup < out[j].Sup
+	})
+	return out
+}
+
+// cells formats a sup row for the table.
+func (r supRow) cells() [5]string {
+	return [5]string{r.Sup, fmt.Sprint(r.Runs), fmt.Sprint(r.Accepted), fmt.Sprint(r.Reworked), fmt.Sprint(r.Rejected)}
+}
+
+// outcomeRow is the final outcome reported for one delegation id.
+type outcomeRow struct {
+	TS                                    int64
+	ID, Tier, Class, Sup, Outcome, Method string
+	Verified                              *bool
+	CheckBy                               string
+}
+
+// outcomeRows returns one row per delegation id with an outcome, newest
+// first. The last report wins; a later report without a check clears Verified.
+func outcomeRows(ev []dlog.Event) []outcomeRow {
+	runs := runsOf(ev)
+	last := map[string]outcomeRow{}
+	for _, e := range ev {
+		if e.Hook != "" || e.Outcome == "" || e.ID == "" {
+			continue
+		}
+		last[e.ID] = outcomeRow{TS: e.TS, ID: e.ID, Outcome: e.Outcome, Method: e.Method, Verified: e.Verified, CheckBy: e.CheckBy}
+	}
+	out := make([]outcomeRow, 0, len(last))
+	for id, o := range last {
+		if r := runs[id]; r != nil {
+			o.Class, o.Sup = r.class, r.sup
+			if r.answeredSet {
+				o.Tier = r.answered
+			}
+		}
+		out = append(out, o)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].TS != out[j].TS {
+			return out[i].TS > out[j].TS
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// dash shows an empty string as "-".
+func dash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+// cells formats an outcome row for the table.
+func (r outcomeRow) cells() [9]string {
+	v := "-"
+	if r.Verified != nil {
+		v = "no"
+		if *r.Verified {
+			v = "yes"
+		}
+	}
+	return [9]string{clock(r.TS), r.ID, dash(r.Tier), dash(r.Class), dash(r.Sup), r.Outcome, dash(r.Method), v, dash(r.CheckBy)}
+}
+
+// clock formats a Unix time for a table cell.
+func clock(ts int64) string { return time.Unix(ts, 0).Format("01-02 15:04:05") }
+
+// coverage reports how many delegation runs have an outcome, like the stats report.
+func coverage(ev []dlog.Event) string {
+	runs := 0
+	rated := 0
+	for _, r := range runsOf(ev) {
+		if r.outcome == "" && !r.answeredSet && r.sup == "" && r.class == "" {
+			continue
+		}
+		runs++
+		if r.outcome != "" {
+			rated++
+		}
+	}
+	return fmt.Sprintf("%d of %d delegations rated", rated, runs)
+}
+
+// reworkRow is one inferred same-path rework signal.
+type reworkRow struct {
+	TS            int64
+	AgentID, Rule string
+	Matched       bool
+}
+
+// reworkRows lists the inferred rework signals, newest first. Matched means
+// the agent id belongs to a logged claude-sub delegation.
+func reworkRows(ev []dlog.Event) []reworkRow {
+	subs := map[string]bool{}
+	for _, e := range ev {
+		if e.Tier == "claude-sub" && e.AgentID != "" {
+			subs[e.AgentID] = true
+		}
+	}
+	var out []reworkRow
+	for _, e := range ev {
+		if e.Hook != "" && e.Verdict == dlog.Rework {
+			out = append(out, reworkRow{TS: e.TS, AgentID: e.AgentID, Rule: e.Rule, Matched: e.AgentID != "" && subs[e.AgentID]})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].TS > out[j].TS })
+	return out
+}
+
+// cells formats a rework row for the table.
+func (r reworkRow) cells() [4]string {
+	m := "no"
+	if r.Matched {
+		m = "yes"
+	}
+	return [4]string{clock(r.TS), dash(r.AgentID), m, dash(r.Rule)}
 }

@@ -19,7 +19,7 @@ import (
 	"github.com/demicloud/quartermaster/internal/version"
 )
 
-// kinds are the inventory tabs, in order; the Delegation tab follows them.
+// kinds are the inventory tabs, in order; the delegation tabs and Policy follow them.
 var kinds = []struct{ title, kind string }{
 	{"Plugins", inventory.Plugin},
 	{"Skills", inventory.Skill},
@@ -33,10 +33,14 @@ type window struct {
 	tabs            ui.Tabs
 	find            ui.Field
 	bar             ui.StatusBar
-	tables          []ui.Table // one per kind, then delegation
+	tables          []ui.Table // one per kind, then delegation, sup, outcomes, rework
 	items           []inventory.Item
 	rows            [][][4]string
 	tiers           []tierRow
+	sups            []supRow
+	outcomes        []outcomeRow
+	reworks         []reworkRow
+	coverage        string
 	simTool, simArg ui.Field
 	simOut          string
 	simFail         bool
@@ -58,7 +62,7 @@ func stateDir() string { return paths.State() }
 func (w *window) init() {
 	w.find.Placeholder = "Filter"
 	w.tabs.Titles = make([]string, 0, len(kinds)+1)
-	w.tables = make([]ui.Table, len(kinds)+1)
+	w.tables = make([]ui.Table, len(kinds)+4)
 	w.rows = make([][][4]string, len(kinds))
 	for i, k := range kinds {
 		i := i
@@ -111,6 +115,48 @@ func (w *window) init() {
 		Cell:        func(r, c int) string { return w.tiers[r].cells()[c] },
 		Placeholder: "No delegation events in the last 14 days",
 	}
+	w.tabs.Titles = append(w.tabs.Titles, "Sup")
+	w.tables[d+1] = ui.Table{
+		Columns: []ui.Column{
+			{Title: "Sup", Width: 200},
+			{Title: "Runs", Width: 80, Align: ui.AlignRight},
+			{Title: "Accepted", Width: 90, Align: ui.AlignRight},
+			{Title: "Reworked", Width: 90, Align: ui.AlignRight},
+			{Title: "Rejected", Width: 90, Align: ui.AlignRight},
+		},
+		Len:         func() int { return len(w.sups) },
+		Cell:        func(r, c int) string { return w.sups[r].cells()[c] },
+		Placeholder: "No delegation runs in the last 14 days",
+	}
+	w.tabs.Titles = append(w.tabs.Titles, "Outcomes")
+	w.tables[d+2] = ui.Table{
+		Columns: []ui.Column{
+			{Title: "Time", Width: 130},
+			{Title: "ID", Width: 120},
+			{Title: "Tier", Width: 90},
+			{Title: "Class", Width: 100},
+			{Title: "Sup", Width: 100},
+			{Title: "Outcome", Width: 80},
+			{Title: "Method", Width: 80},
+			{Title: "Verified", Width: 70},
+			{Title: "Check by", Width: 90},
+		},
+		Len:         func() int { return len(w.outcomes) },
+		Cell:        func(r, c int) string { return w.outcomes[r].cells()[c] },
+		Placeholder: "No outcomes reported in the last 14 days",
+	}
+	w.tabs.Titles = append(w.tabs.Titles, "Rework")
+	w.tables[d+3] = ui.Table{
+		Columns: []ui.Column{
+			{Title: "Time", Width: 130},
+			{Title: "Agent ID", Width: 240},
+			{Title: "Matched", Width: 80},
+			{Title: "Rule", Width: 140},
+		},
+		Len:         func() int { return len(w.reworks) },
+		Cell:        func(r, c int) string { return w.reworks[r].cells()[c] },
+		Placeholder: "No inferred rework signals in the last 14 days",
+	}
 	w.tabs.Titles = append(w.tabs.Titles, "Policy")
 	w.simTool.Text = "Bash"
 	w.simTool.Placeholder = "Tool"
@@ -120,7 +166,7 @@ func (w *window) init() {
 }
 
 // policyTab is the index of the Policy tab, which has no table.
-func policyTab() int { return len(kinds) + 1 }
+func policyTab() int { return len(kinds) + 4 }
 
 // runSim dry-runs the hooks on the typed tool call via `qm policy simulate`.
 func (w *window) runSim() {
@@ -168,8 +214,15 @@ func (w *window) reload() {
 	if err != nil && w.errMsg == "" {
 		w.errMsg = err.Error()
 	}
-	w.tiers = tierRows(dlog.Since(ev, time.Now().AddDate(0, 0, -14).Unix()))
-	w.tables[len(kinds)].Refresh()
+	ev = dlog.Since(ev, time.Now().AddDate(0, 0, -14).Unix())
+	w.tiers = tierRows(ev)
+	w.sups = supRows(ev)
+	w.outcomes = outcomeRows(ev)
+	w.reworks = reworkRows(ev)
+	w.coverage = coverage(ev)
+	for i := len(kinds); i < len(w.tables); i++ {
+		w.tables[i].Refresh()
+	}
 	w.loaded = time.Now()
 }
 
@@ -202,6 +255,9 @@ func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
 	t.Draw(c, rows[1].Inset(c.Px(8)))
 
 	status := fmt.Sprintf("%d shown, updated %s", t.Shown(), w.loaded.Format("15:04:05"))
+	if w.tabs.Selected == len(kinds)+2 {
+		status += ", " + w.coverage
+	}
 	if w.errMsg != "" {
 		status = w.errMsg
 	}
