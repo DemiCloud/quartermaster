@@ -28,6 +28,8 @@ type Event struct {
 	ID        string  `json:"id,omitempty"`      // delegation id shared by every event of one run
 	Class     string  `json:"class,omitempty"`   // task class declared by the caller (read, code-small, ...)
 	Outcome   string  `json:"outcome,omitempty"` // accepted, reworked or rejected; reported after the fact
+	Verified  *bool   `json:"verified,omitempty"` // outcome events: the check command exited 0, as run by qm
+	CheckBy   string  `json:"check_by,omitempty"` // who wrote the check: preexisting, supervisor or worker
 	Hook      string  `json:"hook,omitempty"`    // hook name (pretool-bash, ...); set only on hook events
 	Verdict   string  `json:"verdict,omitempty"` // deny, bypass or error; set only on hook events
 	Rule      string  `json:"rule,omitempty"`    // rule that denied or would have denied; hook events only
@@ -51,6 +53,18 @@ const (
 
 // ValidOutcome reports whether s is one of the reportable outcomes.
 func ValidOutcome(s string) bool { return s == Accepted || s == Reworked || s == Rejected }
+
+// Authors of a check command.
+const (
+	CheckPreexisting = "preexisting"
+	CheckSupervisor  = "supervisor"
+	CheckWorker      = "worker"
+)
+
+// ValidCheckBy reports whether s names a known check author.
+func ValidCheckBy(s string) bool {
+	return s == CheckPreexisting || s == CheckSupervisor || s == CheckWorker
+}
 
 // ValidClass reports whether s is a usable task class: empty, or 1-24 chars of
 // a-z, 0-9, '-' and '_'. The shape keeps stats tidy and stops prompt text
