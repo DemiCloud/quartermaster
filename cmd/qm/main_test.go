@@ -263,3 +263,28 @@ func TestHookShadowMode(t *testing.T) {
 		t.Fatalf("log %q missing would_deny", b)
 	}
 }
+
+func TestPolicySimulate(t *testing.T) {
+	t.Setenv("QM_POLICY", filepath.Join(t.TempDir(), "ladder.toml"))
+	t.Setenv("QM_LOG", filepath.Join(t.TempDir(), "log.jsonl"))
+	cases := []struct {
+		name string
+		args []string
+		in   string
+		want string
+	}{
+		{"raw grep denied", []string{"policy", "simulate", "-t", "Bash", "-c", "grep foo bar.txt"}, "", "deny pretool-bash"},
+		{"plain command allowed", []string{"policy", "simulate", "-t", "Bash", "-c", "ls"}, "", "allow pretool-bash"},
+		{"payload on stdin", []string{"policy", "simulate"}, `{"tool_name":"Bash","tool_input":{"command":"ls"}}`, "allow pretool-bash"},
+	}
+	for _, c := range cases {
+		var out, errw bytes.Buffer
+		rc := run(c.args, strings.NewReader(c.in), &out, &errw)
+		if rc != 0 || !strings.HasPrefix(out.String(), c.want) {
+			t.Errorf("%s: rc=%d out=%q err=%q", c.name, rc, out.String(), errw.String())
+		}
+	}
+	if _, err := os.Stat(os.Getenv("QM_LOG")); err == nil {
+		t.Error("simulate wrote the delegation log")
+	}
+}

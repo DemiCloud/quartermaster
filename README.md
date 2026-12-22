@@ -20,6 +20,7 @@ Requires Go 1.25. Builds are static (`CGO_ENABLED=0`).
 ## Use
 
     qm policy check      # validate ~/.config/quartermaster/ladder.toml
+    qm policy simulate   # dry-run the hooks on a tool call
     qm auth set NAME     # store a backend credential (0600 file)
     qm delegate          # run a stdin prompt down the tier ladder
     qm mcp               # serve the delegate tool over MCP stdio
