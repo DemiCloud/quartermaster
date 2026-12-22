@@ -13,6 +13,7 @@ import (
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/hook"
 	"github.com/demicloud/quartermaster/internal/install"
+	"github.com/demicloud/quartermaster/internal/paths"
 	"github.com/demicloud/quartermaster/internal/policy"
 )
 
@@ -24,16 +25,7 @@ func settingsDefault() string {
 	return filepath.Join(home, ".claude", "settings.json")
 }
 
-func stateDefault() string {
-	if p := os.Getenv("QM_STATE"); p != "" {
-		return p
-	}
-	if x := os.Getenv("XDG_STATE_HOME"); x != "" {
-		return filepath.Join(x, "quartermaster")
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "state", "quartermaster")
-}
+func stateDefault() string { return paths.State() }
 
 // installOps are the hooks qm adds to settings.json.
 func installOps(bin string) []install.Op {
