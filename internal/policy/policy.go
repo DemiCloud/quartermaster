@@ -44,8 +44,10 @@ type Ladder struct {
 	Window       Duration `toml:"window"`
 	SkipWindow   Duration `toml:"skip_window"`
 	ExemptAgents []string `toml:"exempt_agents"`
-	Shadow       bool     `toml:"shadow"`   // log would_deny instead of denying
-	Baseline     string   `toml:"baseline"` // tier whose price the offloaded work would otherwise have cost; empty disables savings
+	Shadow       bool     `toml:"shadow"`       // log would_deny instead of denying
+	Baseline     string   `toml:"baseline"`     // tier whose price the offloaded work would otherwise have cost; empty disables savings
+	BaselineIn   float64  `toml:"baseline_in"`  // alternative to baseline: USD per million input tokens
+	BaselineOut  float64  `toml:"baseline_out"` // alternative to baseline: USD per million output tokens
 }
 
 // Backend is one configured connection: an instance of a backend class
@@ -318,6 +320,12 @@ func (p Policy) Validate() error {
 
 	if p.Ladder.Baseline != "" && !tiers[p.Ladder.Baseline] {
 		return fmt.Errorf("policy: ladder.baseline %q is not a tier", p.Ladder.Baseline)
+	}
+	if p.Ladder.BaselineIn < 0 || p.Ladder.BaselineOut < 0 {
+		return fmt.Errorf("policy: ladder.baseline_in and baseline_out must be >= 0")
+	}
+	if p.Ladder.Baseline != "" && (p.Ladder.BaselineIn > 0 || p.Ladder.BaselineOut > 0) {
+		return fmt.Errorf("policy: ladder.baseline and ladder.baseline_in/baseline_out are alternatives; set one")
 	}
 	if p.Escalation.MaxAttemptsPerUnit < 1 {
 		return fmt.Errorf("policy: escalation.max_attempts_per_unit must be >= 1 (got %d)", p.Escalation.MaxAttemptsPerUnit)
