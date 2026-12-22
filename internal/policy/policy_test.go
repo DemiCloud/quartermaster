@@ -408,6 +408,41 @@ func TestDurationRoundTrip(t *testing.T) {
 	}
 }
 
+func TestParsePricesAndBaseline(t *testing.T) {
+	const backends = `
+[[backend]]
+name = "claude-sonnet"
+class = "claude"
+model = "sonnet"
+`
+	tests := []struct {
+		name    string
+		doc     string
+		wantErr string
+	}{
+		{"valid", "[ladder]\nbaseline = \"sonnet\"\n" + backends + "[[tier]]\nname = \"sonnet\"\nbackends = [\"claude-sonnet\"]\nprice_in = 3\nprice_out = 15\n", ""},
+		{"baseline not a tier", "[ladder]\nbaseline = \"nope\"\n" + backends + "[[tier]]\nname = \"sonnet\"\nbackends = [\"claude-sonnet\"]\n", "not a tier"},
+		{"negative price", backends + "[[tier]]\nname = \"sonnet\"\nbackends = [\"claude-sonnet\"]\nprice_in = -1\n", "must be >= 0"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := Parse(strings.NewReader(tc.doc))
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want containing %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Ladder.Baseline != "sonnet" || p.Tiers[0].PriceIn != 3 || p.Tiers[0].PriceOut != 15 {
+				t.Errorf("got baseline %q tier %+v", p.Ladder.Baseline, p.Tiers[0])
+			}
+		})
+	}
+}
+
 func TestParseDeepSeekTierBetweenFreeAndHaiku(t *testing.T) {
 	const doc = `
 [[backend]]

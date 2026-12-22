@@ -35,13 +35,13 @@ groq              1     1       300       150
 kaggle            1     0        10         5
 local             1     0       100        50`
 
-const perCall = `per call       avg in  avg out    avg s  fail%   acc   rew   rej
-claude-sub       5000     2500      0.0      0     0     0     0
-cloudflare        400      200      0.0      0     0     0     0
-gemini            200      100      0.0      0     0     0     0
-groq                -        -        -    100     0     0     0
-kaggle             10        5      0.0      0     0     0     0
-local             100       50      1.5      0     0     0     0`
+const perCall = `per call       avg in  avg out    avg s   p95 s  fail%   acc   rew   rej
+claude-sub       5000     2500      0.0       -      0     0     0     0
+cloudflare        400      200      0.0       -      0     0     0     0
+gemini            200      100      0.0       -      0     0     0     0
+groq                -        -        -       -    100     0     0     0
+kaggle             10        5      0.0       -      0     0     0     0
+local             100       50      1.5     1.5      0     0     0     0`
 
 const projectTable = `project               local     gemini       groq cloudflare     kaggle claude-sub
 proj-a                    1          1          0          0          0          1
@@ -93,8 +93,8 @@ groq              0   (unused in this window)
 cloudflare        0   (unused in this window)
 kaggle            0   (unused in this window)
 
-per call       avg in  avg out    avg s  fail%   acc   rew   rej
-local              10        5      0.0      0     0     0     0
+per call       avg in  avg out    avg s   p95 s  fail%   acc   rew   rej
+local              10        5      0.0       -      0     0     0     0
 
 processed off-Claude: 15 tokens
 net offload:          5 tokens
@@ -112,8 +112,8 @@ groq              0   (unused in this window)
 cloudflare        0   (unused in this window)
 kaggle            0   (unused in this window)
 
-per call       avg in  avg out    avg s  fail%   acc   rew   rej
-local               0        0      0.0      0     0     0     0
+per call       avg in  avg out    avg s   p95 s  fail%   acc   rew   rej
+local               0        0      0.0       -      0     0     0     0
 
 project               local     gemini       groq cloudflare     kaggle
 ?                         1          0          0          0          0
@@ -181,8 +181,8 @@ func TestRenderOutcomesSkipsAndNet(t *testing.T) {
 	for _, want := range []string{
 		"local             3     0      2200       220\n",
 		"gemini            1     1         0         0\n",
-		"local             733       73      0.7      0     1     1     1\n",
-		"gemini              -        -        -    100     0     0     0\n",
+		"local             733       73      0.7     2.0      0     1     1     1\n",
+		"gemini              -        -        -       -    100     0     0     0\n",
 		"gemini: 1 escalated\n",
 		"local: 2 skipped (credential 1, public_only 1)\n",
 		"delegations: 4, 1 fell through the whole ladder (25%)\n",
@@ -210,6 +210,41 @@ func TestRenderHookEvents(t *testing.T) {
 	}
 	if !strings.Contains(got, tierTable) {
 		t.Fatalf("hook events leaked into tier table:\n%s", got)
+	}
+}
+
+func TestRenderCostAndSavings(t *testing.T) {
+	ev := []dlog.Event{
+		{TS: 1, Tier: "local", ID: "a", Tin: 1_000_000, Tout: 100_000},
+		{TS: 2, Tier: "cheap", ID: "b", Tin: 1_000_000, Tout: 100_000},
+		{TS: 3, Tier: "cheap", ID: "c", Tin: 1_000_000, Tout: 100_000},
+		{TS: 4, ID: "c", Outcome: dlog.Rejected}, // rejected work saved nothing
+	}
+	opt := Options{
+		Order:    []string{"local", "cheap", "sonnet"},
+		Claude:   []string{"sonnet"},
+		Baseline: "sonnet",
+		Prices: map[string]Price{
+			"cheap":  {In: 0.5, Out: 1.5},
+			"sonnet": {In: 3, Out: 15},
+		},
+	}
+	var b strings.Builder
+	Render(&b, ev, false, opt)
+	got := b.String()
+	// cheap pays 0.65 twice; local is unpriced (free). Saved: a 4.5, b 4.5-0.65.
+	for _, want := range []string{
+		"cost               USD\ncheap           1.3000\ntotal           1.3000\n",
+		"saved vs sonnet: $8.3500\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	var none strings.Builder
+	Render(&none, ev, false, Options{Order: opt.Order})
+	if strings.Contains(none.String(), "USD") {
+		t.Errorf("cost table shown without prices:\n%s", none.String())
 	}
 }
 

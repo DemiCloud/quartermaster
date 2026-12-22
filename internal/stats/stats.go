@@ -19,8 +19,17 @@ const ClaudeSub = "claude-sub"
 // spend. ClaudeSub always counts. Tiers seen in the log but absent from Order
 // are appended alphabetically, so nothing is hidden.
 type Options struct {
-	Order  []string
-	Claude []string
+	Order    []string
+	Claude   []string
+	Prices   map[string]Price // USD per million tokens, by tier; absent means unpriced
+	Baseline string           // tier whose price the offloaded work would otherwise have cost
+}
+
+// Price is a tier's USD price per million tokens.
+type Price struct{ In, Out float64 }
+
+func (p Price) cost(tin, tout int64) float64 {
+	return (float64(tin)*p.In + float64(tout)*p.Out) / 1e6
 }
 
 func (o Options) isClaude(tier string) bool {
@@ -41,6 +50,8 @@ type tierStat struct {
 	tin         int64
 	tout        int64
 	secs        float64
+	okSecs      []float64 // latency of successful calls
+	cost        float64
 	skipped     int
 	escalated   int
 	skipReasons map[string]int
@@ -111,6 +122,8 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 		}
 	}
 	net := int64(0)
+	saved := 0.0
+	base, hasBase := opt.Prices[opt.Baseline]
 
 	for _, e := range ev {
 		if e.Outcome != "" || e.Hook != "" {
@@ -126,13 +139,20 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 			get(e.Tier).escalated++
 			continue
 		}
+		price := opt.Prices[e.Tier]
 		if !e.Failed() && !opt.isClaude(e.Tier) && final[e.ID] != dlog.Rejected {
 			net += e.Tin - e.Tout
+			if hasBase {
+				saved += base.cost(e.Tin, e.Tout) - price.cost(e.Tin, e.Tout)
+			}
 		}
 		ts := get(e.Tier)
 		ts.calls++
+		ts.cost += price.cost(e.Tin, e.Tout)
 		if e.Failed() {
 			ts.fail++
+		} else if e.Secs > 0 {
+			ts.okSecs = append(ts.okSecs, e.Secs)
 		}
 		ts.tin += e.Tin
 		ts.tout += e.Tout
@@ -191,7 +211,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 
 	if len(names) > 0 {
 		b.WriteString("\n")
-		fmt.Fprintf(&b, "%-12s%9s%9s%9s%7s%6s%6s%6s\n", "per call", "avg in", "avg out", "avg s", "fail%", "acc", "rew", "rej")
+		fmt.Fprintf(&b, "%-12s%9s%9s%9s%8s%7s%6s%6s%6s\n", "per call", "avg in", "avg out", "avg s", "p95 s", "fail%", "acc", "rew", "rej")
 		for _, name := range names {
 			ts := tiers[name]
 			ok := int64(ts.calls - ts.fail)
@@ -205,7 +225,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 			if ok > 0 {
 				secs = fmt.Sprintf("%.1f", ts.secs/float64(ok))
 			}
-			fmt.Fprintf(&b, "%-12s%9s%9s%9s%7d%6d%6d%6d\n", name, avg(ts.tin), avg(ts.tout), secs,
+			fmt.Fprintf(&b, "%-12s%9s%9s%9s%8s%7d%6d%6d%6d\n", name, avg(ts.tin), avg(ts.tout), secs, p95(ts.okSecs),
 				ts.fail*100/ts.calls, ts.outcomes[dlog.Accepted], ts.outcomes[dlog.Reworked], ts.outcomes[dlog.Rejected])
 		}
 	}
@@ -292,6 +312,22 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 		}
 	}
 
+	if len(opt.Prices) > 0 {
+		b.WriteString("\n")
+		fmt.Fprintf(&b, "%-12s%10s\n", "cost", "USD")
+		total := 0.0
+		for _, name := range names {
+			if _, ok := opt.Prices[name]; ok {
+				fmt.Fprintf(&b, "%-12s%10.4f\n", name, tiers[name].cost)
+				total += tiers[name].cost
+			}
+		}
+		fmt.Fprintf(&b, "%-12s%10.4f\n", "total", total)
+		if hasBase {
+			fmt.Fprintf(&b, "saved vs %s: $%.4f\n", opt.Baseline, saved)
+		}
+	}
+
 	b.WriteString("\n")
 	off, claude := int64(0), int64(0)
 	for name, ts := range tiers {
@@ -311,6 +347,17 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	b.WriteString("Claude reads back, over answered calls not reported rejected. Main-session tokens are not logged here.\n")
 
 	io.WriteString(w, b.String())
+}
+
+// p95 returns the 95th percentile of v (nearest rank) in seconds,
+// or "-" when v is empty.
+func p95(v []float64) string {
+	if len(v) == 0 {
+		return "-"
+	}
+	s := append([]float64(nil), v...)
+	sort.Float64s(s)
+	return fmt.Sprintf("%.1f", s[(len(s)*95+99)/100-1])
 }
 
 // thousands formats n with thousands separators (1,234,567).

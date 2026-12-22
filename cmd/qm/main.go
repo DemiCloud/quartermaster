@@ -233,9 +233,12 @@ func statsOptions(p policy.Policy) stats.Options {
 	for _, b := range p.Backends {
 		class[b.Name] = b.Class
 	}
-	var o stats.Options
+	o := stats.Options{Baseline: p.Ladder.Baseline, Prices: map[string]stats.Price{}}
 	for _, t := range p.Tiers {
 		o.Order = append(o.Order, t.Name)
+		if t.PriceIn > 0 || t.PriceOut > 0 {
+			o.Prices[t.Name] = stats.Price{In: t.PriceIn, Out: t.PriceOut}
+		}
 		allClaude := len(t.Backends) > 0
 		for _, b := range t.Backends {
 			if class[b] != "claude" {
