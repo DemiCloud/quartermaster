@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	demibase "github.com/DemiCloud/DemiBase"
 )
 
 // Op is one hook to add.
@@ -191,18 +193,18 @@ func Install(settingsPath, stateDir string, ops []Op, now time.Time, dry bool) (
 		return res, nil
 	}
 	m.Backup = filepath.Join(stateDir, "backups", "settings-"+now.UTC().Format("20060102T150405Z")+".json")
-	if err := writeAtomic(m.Backup, orig, 0o600); err != nil {
+	if err := demibase.WriteFile(m.Backup, orig, 0o600); err != nil {
 		return nil, err
 	}
 	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(settingsPath); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	if err := writeAtomic(settingsPath, res.New, mode); err != nil {
+	if err := demibase.WriteFile(settingsPath, res.New, mode); err != nil {
 		return nil, err
 	}
 	mb, _ := json.MarshalIndent(m, "", "  ")
-	if err := writeAtomic(ManifestPath(stateDir), append(mb, '\n'), 0o600); err != nil {
+	if err := demibase.WriteFile(ManifestPath(stateDir), append(mb, '\n'), 0o600); err != nil {
 		return nil, fmt.Errorf("settings changed but manifest not written (backup %s): %w", m.Backup, err)
 	}
 	return res, nil
@@ -270,7 +272,7 @@ func Uninstall(settingsPath, stateDir string, dry bool) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeAtomic(settingsPath, res.New, fi.Mode().Perm()); err != nil {
+	if err := demibase.WriteFile(settingsPath, res.New, fi.Mode().Perm()); err != nil {
 		return nil, err
 	}
 	if err := os.Remove(ManifestPath(stateDir)); err != nil {
@@ -315,27 +317,4 @@ func Doctor(settingsPath, stateDir string) ([]Finding, error) {
 		out = append(out, Finding{Entry: e, Status: st})
 	}
 	return out, nil
-}
-
-func writeAtomic(path string, b []byte, mode os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".qm-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Chmod(mode); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
 }
