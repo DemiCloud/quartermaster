@@ -423,6 +423,8 @@ model = "sonnet"
 		{"valid", "[ladder]\nbaseline = \"sonnet\"\n" + backends + "[[tier]]\nname = \"sonnet\"\nbackends = [\"claude-sonnet\"]\nprice_in = 3\nprice_out = 15\n", ""},
 		{"baseline not a tier", "[ladder]\nbaseline = \"nope\"\n" + backends + "[[tier]]\nname = \"sonnet\"\nbackends = [\"claude-sonnet\"]\n", "not a tier"},
 		{"negative price", backends + "[[tier]]\nname = \"sonnet\"\nbackends = [\"claude-sonnet\"]\nprice_in = -1\n", "must be >= 0"},
+		{"negative baseline price", "[ladder]\nbaseline_in = -1\n" + backends + "[[tier]]\nname = \"sonnet\"\nbackends = [\"claude-sonnet\"]\n", "must be >= 0"},
+		{"baseline tier and price pair", "[ladder]\nbaseline = \"sonnet\"\nbaseline_in = 1\n" + backends + "[[tier]]\nname = \"sonnet\"\nbackends = [\"claude-sonnet\"]\n", "alternatives"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

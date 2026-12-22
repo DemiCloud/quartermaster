@@ -248,6 +248,27 @@ func TestRenderCostAndSavings(t *testing.T) {
 	}
 }
 
+func TestSavingsIgnoreCallsWithoutOutput(t *testing.T) {
+	ev := []dlog.Event{
+		{TS: 1, Tier: "local", ID: "a", Tin: 1_000_000, Tout: 100_000},
+		{TS: 2, Tier: "embed", ID: "b", Tin: 5_000_000}, // embedding: no output
+	}
+	opt := Options{
+		Order:    []string{"local", "embed"},
+		Baseline: "ref",
+		Prices:   map[string]Price{"ref": {In: 1, Out: 5}},
+	}
+	var b strings.Builder
+	Render(&b, ev, false, opt)
+	got := b.String()
+	// only the local call counts: 1*1 + 0.1*5 = 1.5
+	for _, want := range []string{"saved vs ref: $1.5000\n", "net offload:          900,000 tokens\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+}
+
 func TestRenderRuleCounts(t *testing.T) {
 	ev := []dlog.Event{
 		{TS: 1, Hook: "pretool-bash", Verdict: dlog.Deny, Rule: "builtin-read"},

@@ -52,6 +52,7 @@ Policy keys (`ladder.toml`):
 | `[ladder] exempt_agents` | agent types the ladder never blocks |
 | `[ladder] shadow` | log `would_deny` instead of denying |
 | `[ladder] baseline` | tier whose price offloaded work would otherwise have cost; enables savings in `qm stats` |
+| `[ladder] baseline_in`, `baseline_out` | alternative to `baseline`: a USD per million price pair, for when no tier carries the Claude price |
 | `[[tier]] price_in`, `price_out` | USD per million input/output tokens; 0 means free or unpriced |
 
 `qm inventory` lists skills, agents, plugins, MCP servers and hooks. `qm lint context` checks

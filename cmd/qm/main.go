@@ -239,6 +239,10 @@ func statsOptions(p policy.Policy) stats.Options {
 		class[b.Name] = b.Class
 	}
 	o := stats.Options{Baseline: p.Ladder.Baseline, Prices: map[string]stats.Price{}}
+	if in, out := p.Ladder.BaselineIn, p.Ladder.BaselineOut; in > 0 || out > 0 {
+		o.Baseline = fmt.Sprintf("$%g/$%g per M", in, out)
+		o.Prices[o.Baseline] = stats.Price{In: in, Out: out}
+	}
 	for _, t := range p.Tiers {
 		o.Order = append(o.Order, t.Name)
 		if t.PriceIn > 0 || t.PriceOut > 0 {

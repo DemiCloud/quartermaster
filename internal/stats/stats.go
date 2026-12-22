@@ -140,7 +140,9 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 			continue
 		}
 		price := opt.Prices[e.Tier]
-		if !e.Failed() && !opt.isClaude(e.Tier) && final[e.ID] != dlog.Rejected {
+		// A call with no output (an embedding, a kernel launch) is not work
+		// Claude would have read back, so it is not offload and saves nothing.
+		if !e.Failed() && e.Tout > 0 && !opt.isClaude(e.Tier) && final[e.ID] != dlog.Rejected {
 			net += e.Tin - e.Tout
 			if hasBase {
 				saved += base.cost(e.Tin, e.Tout) - price.cost(e.Tin, e.Tout)
