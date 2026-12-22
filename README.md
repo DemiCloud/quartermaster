@@ -43,6 +43,17 @@ Installed hooks:
 Hooks fail open: an internal error exits 0 with no output, so a qm bug never blocks a session.
 Hooks never write inside your repo; state lives in XDG directories.
 
+Policy keys (`ladder.toml`):
+
+| Key | Meaning |
+| --- | --- |
+| `[ladder] window` | how recently a required tier must have been tried (default 30m) |
+| `[ladder] skip_window` | how long a skip marker excuses a tier (default 12h) |
+| `[ladder] exempt_agents` | agent types the ladder never blocks |
+| `[ladder] shadow` | log `would_deny` instead of denying |
+| `[ladder] baseline` | tier whose price offloaded work would otherwise have cost; enables savings in `qm stats` |
+| `[[tier]] price_in`, `price_out` | USD per million input/output tokens; 0 means free or unpriced |
+
 `qm inventory` lists skills, agents, plugins, MCP servers and hooks. `qm lint context` checks
 CLAUDE.md/AGENTS.md files against a size budget. `qm batch` runs a Python script on a free
 Kaggle kernel.
