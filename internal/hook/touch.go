@@ -22,12 +22,13 @@ type touchEntry struct {
 
 // TouchCheck records an Edit or Write and reports a rework signal: the main
 // session edited a path that a subagent edited within the window. It is an
-// inferred, weak signal, and it can't name the delegation behind the worker.
-// Any other call, or any state error, reports false.
-func TouchCheck(in Input, c Touch) bool {
+// inferred, weak signal. It returns the agent_id of the subagent whose edit
+// was reworked, or "" when there is no signal (any other call, or any state
+// error, included).
+func TouchCheck(in Input, c Touch) string {
 	path := in.FilePath()
 	if (in.ToolName != "Edit" && in.ToolName != "Write") || path == "" || c.StateDir == "" {
-		return false
+		return ""
 	}
 	now := c.Now
 	if now.IsZero() {
@@ -43,14 +44,14 @@ func TouchCheck(in Input, c Touch) bool {
 	if b, err := os.ReadFile(st); err == nil {
 		_ = json.Unmarshal(b, &old)
 	}
-	rework := false
+	rework := ""
 	for _, e := range old {
 		if now.Unix()-e.T >= int64(window.Seconds()) {
 			continue
 		}
 		keep = append(keep, e)
 		if in.AgentID == "" && e.Agent != "" && e.Path == path {
-			rework = true
+			rework = e.Agent
 		}
 	}
 	keep = append(keep, touchEntry{T: now.Unix(), Path: path, Agent: in.AgentID})

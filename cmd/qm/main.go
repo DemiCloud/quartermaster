@@ -181,8 +181,10 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 	case "pretool-file":
 		d, bypassed := hook.ReadsDecide(inp, hook.Reads{StateDir: filepath.Join(stateDefault(), "ladder-reads")})
 		verdict(d, bypassed)
-		if d == nil && hook.TouchCheck(inp, hook.Touch{StateDir: filepath.Join(stateDefault(), "ladder-touch")}) {
-			hookEvent(name, dlog.Rework, "same-path", "")
+		if d == nil {
+			if id := hook.TouchCheck(inp, hook.Touch{StateDir: filepath.Join(stateDefault(), "ladder-touch")}); id != "" {
+				_ = dlog.Append(dlog.DefaultPath(), dlog.Event{Hook: name, Verdict: dlog.Rework, Rule: "same-path", AgentID: id})
+			}
 		}
 	case "pretool-edit":
 		t, err := editRules(inp)
