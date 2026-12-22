@@ -30,6 +30,32 @@ func TestFailed(t *testing.T) {
 	}
 }
 
+func TestAppendPermissions(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "new", "log.jsonl")
+	if err := Append(path, Event{Tier: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		path string
+		want os.FileMode
+	}{
+		{"dir", filepath.Dir(path), 0o700},
+		{"file", path, 0o600},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fi, err := os.Stat(tc.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := fi.Mode().Perm(); got != tc.want {
+				t.Fatalf("mode %o, want %o", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestDefaultPath(t *testing.T) {
 	t.Run("QM_LOG set", func(t *testing.T) {
 		t.Setenv("QM_LOG", "/tmp/qm/log.jsonl")

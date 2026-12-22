@@ -78,12 +78,12 @@ func DefaultPath() string {
 
 // Append appends e as one JSON line to path, creating parent dirs as needed.
 // If e.TS is 0 it is set to the current Unix time. The line is written with a
-// single Write call on a file opened O_APPEND|O_CREATE|O_WRONLY 0o644.
+// single Write call on a file opened O_APPEND|O_CREATE|O_WRONLY 0o600 (new dirs 0o700).
 func Append(path string, e Event) error {
 	if e.TS == 0 {
 		e.TS = time.Now().Unix()
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 	b, err := json.Marshal(e)
@@ -91,7 +91,7 @@ func Append(path string, e Event) error {
 		return err
 	}
 	b = append(b, '\n')
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
