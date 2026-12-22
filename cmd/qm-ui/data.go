@@ -132,7 +132,7 @@ type supRow struct {
 // runInfo is what the log says about one delegation id.
 type runInfo struct {
 	class, sup, answered, outcome string
-	answeredSet                   bool
+	answeredSet, seen             bool // seen: some non-outcome event carries this id
 }
 
 // runsOf folds events into per-id run facts, mirroring internal/stats: the
@@ -153,6 +153,7 @@ func runsOf(ev []dlog.Event) map[string]*runInfo {
 			r.outcome = e.Outcome
 			continue
 		}
+		r.seen = true
 		if e.Class != "" {
 			r.class = e.Class
 		}
@@ -171,7 +172,7 @@ func runsOf(ev []dlog.Event) map[string]*runInfo {
 func supRows(ev []dlog.Event) []supRow {
 	m := map[string]*supRow{}
 	for _, r := range runsOf(ev) {
-		if r.outcome == "" && !r.answeredSet && r.sup == "" && r.class == "" {
+		if !r.seen {
 			continue // outcome-only id: no run behind it
 		}
 		label := r.sup
@@ -280,7 +281,7 @@ func coverage(ev []dlog.Event) string {
 	runs := 0
 	rated := 0
 	for _, r := range runsOf(ev) {
-		if r.outcome == "" && !r.answeredSet && r.sup == "" && r.class == "" {
+		if !r.seen {
 			continue
 		}
 		runs++

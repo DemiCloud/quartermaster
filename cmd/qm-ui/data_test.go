@@ -146,6 +146,7 @@ func TestCoverage(t *testing.T) {
 	}{
 		{"empty", nil, "0 of 0 delegations rated"},
 		{"mixed", testRunLog(), "3 of 4 delegations rated"},
+		{"skipped-only run counts", []dlog.Event{{TS: 1, Tier: "local", ID: "x", Skipped: "no backend"}}, "0 of 1 delegations rated"},
 	}
 	for _, tc := range tests {
 		if got := coverage(tc.ev); got != tc.want {
