@@ -55,24 +55,31 @@ func BuiltinCheck(cmd string) *Decision {
 func BuiltinDecide(cmd string) (d *Decision, bypassed bool) {
 	bare := quoted.ReplaceAllString(cmd, "''")
 	first := strings.TrimSpace(bare)
-	var reason string
+	var reason, rule string
 	switch {
 	case gitCmd.MatchString(first):
 		// commit and PR messages legitimately use heredocs
 	case strings.Contains(bare, "<<"):
 		reason = "heredoc file creation: use the Write tool"
+		rule = "builtin-heredoc"
 	case writesFile(bare):
 		reason = "shell redirect writing a file: use Write/Edit"
+		rule = "builtin-redirect"
 	case teeRe.MatchString(bare):
 		reason = "tee writing a file: use Write/Edit"
+		rule = "builtin-tee"
 	case sedInplace.MatchString(bare):
 		reason = "sed -i: use the Edit tool"
+		rule = "builtin-sed-i"
 	case readCmd.MatchString(first):
 		reason = "reading a file: use the Read tool"
+		rule = "builtin-read"
 	case grepCmd.MatchString(first):
 		reason = "searching content: use the Grep tool"
+		rule = "builtin-grep"
 	case findCmd.MatchString(first):
 		reason = "finding files: use the Glob tool"
+		rule = "builtin-find"
 	}
 	if reason == "" {
 		return nil, false
@@ -80,7 +87,7 @@ func BuiltinDecide(cmd string) (d *Decision, bypassed bool) {
 	if builtinWhy.MatchString(cmd) {
 		return nil, true
 	}
-	return &Decision{Reason: "Blocked (" + reason + "). Use built-in tools (Read/Write/Edit/Grep/Glob) first. " +
+	return &Decision{Rule: rule, Reason: "Blocked [" + rule + "] (" + reason + "). Use built-in tools (Read/Write/Edit/Grep/Glob) first. " +
 		"If they truly cannot do this, retry the same command with a trailing comment line: " +
 		"# builtin-insufficient: <specific reason, >=10 chars>"}, false
 }

@@ -129,7 +129,7 @@ func TestLadderCheck(t *testing.T) {
 			if d == nil {
 				t.Fatal("want deny, got allow")
 			}
-			want := "Ladder check (local=" + strconv.Itoa(tc.wantLocal) + ", free=" + strconv.Itoa(tc.wantFree) + ")."
+			want := "Ladder check [ladder-required] (local=" + strconv.Itoa(tc.wantLocal) + ", free=" + strconv.Itoa(tc.wantFree) + ")."
 			if !strings.HasPrefix(d.Reason, want) {
 				t.Errorf("reason = %q, want prefix %q", d.Reason, want)
 			}
@@ -152,7 +152,7 @@ func TestLadderCheckCustomTiers(t *testing.T) {
 	m := Markers{Dir: dir, Now: now, Required: []Requirement{{Name: "garage", Window: 5 * time.Minute}}}
 	in := Input{ToolName: "Agent"}
 	d := LadderCheck(in, m)
-	if d == nil || !strings.HasPrefix(d.Reason, "Ladder check (garage=0).") {
+	if d == nil || !strings.HasPrefix(d.Reason, "Ladder check [ladder-required] (garage=0).") {
 		t.Fatalf("want deny naming garage, got %+v", d)
 	}
 	touch(t, filepath.Join(dir, "garage"), now.Add(-10*time.Minute))

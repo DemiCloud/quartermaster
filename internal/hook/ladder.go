@@ -130,7 +130,7 @@ func LadderDecide(in Input, m Markers) (d *Decision, bypassed bool) {
 		return nil, bypassed
 	}
 	reason := fmt.Sprintf(
-		"Ladder check (%s). Claude tokens are the last resort. Actually run each required tier with 0 above on this task or a slice of it (no secrets/personal data/genuinely private-repo code to public-only backends), then re-spawn. Typing a reason does not unlock this; only a real recent run does. If a tier fails or is rate-limited, that still counts as tried.",
+		"Ladder check [ladder-required] (%s). Claude tokens are the last resort. Actually run each required tier with 0 above on this task or a slice of it (no secrets/personal data/genuinely private-repo code to public-only backends), then re-spawn. Typing a reason does not unlock this; only a real recent run does. If a tier fails or is rate-limited, that still counts as tried.",
 		strings.Join(status, ", "))
-	return &Decision{Reason: reason}, false
+	return &Decision{Rule: "ladder-required", Reason: reason}, false
 }

@@ -212,3 +212,16 @@ func TestRenderHookEvents(t *testing.T) {
 		t.Fatalf("hook events leaked into tier table:\n%s", got)
 	}
 }
+
+func TestRenderRuleCounts(t *testing.T) {
+	ev := []dlog.Event{
+		{TS: 1, Hook: "pretool-bash", Verdict: dlog.Deny, Rule: "builtin-read"},
+		{TS: 2, Hook: "pretool-bash", Verdict: dlog.Deny, Rule: "builtin-read"},
+		{TS: 3, Hook: "pretool-file", Verdict: dlog.Would, Rule: "checkpoint-edit"},
+	}
+	var b strings.Builder
+	Render(&b, ev, false, testOpts)
+	if !strings.Contains(b.String(), "rules: builtin-read 2, checkpoint-edit 1\n") {
+		t.Fatalf("rules line missing:\n%s", b.String())
+	}
+}

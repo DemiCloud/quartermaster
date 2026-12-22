@@ -29,6 +29,7 @@ type Event struct {
 	Outcome   string  `json:"outcome,omitempty"` // accepted, reworked or rejected; reported after the fact
 	Hook      string  `json:"hook,omitempty"`    // hook name (pretool-bash, ...); set only on hook events
 	Verdict   string  `json:"verdict,omitempty"` // deny, bypass or error; set only on hook events
+	Rule      string  `json:"rule,omitempty"`    // rule that denied or would have denied; hook events only
 	Err       string  `json:"err,omitempty"`     // short error text for verdict error; never tool input
 }
 
@@ -37,7 +38,7 @@ const (
 	Deny   = "deny"
 	Error  = "error"
 	Would  = "would_deny" // shadow mode: the hook would have denied but let the call through
-	Bypass = "bypass" // allowed only via an escape hatch: builtin-insufficient comment, ladder-ack, skip marker
+	Bypass = "bypass"     // allowed only via an escape hatch: builtin-insufficient comment, ladder-ack, skip marker
 )
 
 // Outcomes a caller may report for a delegation.

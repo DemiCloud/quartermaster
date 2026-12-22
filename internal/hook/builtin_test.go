@@ -46,3 +46,21 @@ func TestBuiltinCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestBuiltinRuleNames(t *testing.T) {
+	tests := []struct{ cmd, rule string }{
+		{"cat <<EOF > x\nhi\nEOF", "builtin-heredoc"},
+		{"echo hi > out.txt", "builtin-redirect"},
+		{"echo hi | tee out.txt", "builtin-tee"},
+		{"sed -i s/a/b/ f", "builtin-sed-i"},
+		{"cat f", "builtin-read"},
+		{"grep x f", "builtin-grep"},
+		{"find . -name x", "builtin-find"},
+	}
+	for _, tc := range tests {
+		d := BuiltinCheck(tc.cmd)
+		if d == nil || d.Rule != tc.rule || !strings.Contains(d.Reason, "["+tc.rule+"]") {
+			t.Errorf("%q: got %+v, want rule %s", tc.cmd, d, tc.rule)
+		}
+	}
+}
