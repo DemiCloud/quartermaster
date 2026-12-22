@@ -245,6 +245,24 @@ func TestRenderClassTable(t *testing.T) {
 	}
 }
 
+func TestRenderSupTable(t *testing.T) {
+	ev := []dlog.Event{
+		{TS: 1, Tier: "local", ID: "r1", Sup: "opus", Tin: 10, Tout: 5},
+		{TS: 2, Tier: "local", ID: "r2", Sup: "sonnet", Tin: 10, Tout: 5},
+		{TS: 3, Tier: "local", ID: "r3", Sup: "sonnet", Tin: 10, Tout: 5},
+		{TS: 4, ID: "r1", Outcome: dlog.Accepted},
+		{TS: 5, ID: "r2", Outcome: dlog.Rejected},
+	}
+	var sb strings.Builder
+	Render(&sb, ev, false, Options{Order: []string{"local"}})
+	want := "sup             runs   acc   rew   rej\n" +
+		"opus               1     1     0     0\n" +
+		"sonnet             2     0     0     1\n"
+	if !strings.Contains(sb.String(), want) {
+		t.Fatalf("sup table missing:\n%s", sb.String())
+	}
+}
+
 func TestRenderHookEvents(t *testing.T) {
 	ev := append(sampleEvents(),
 		dlog.Event{TS: 9, Hook: "pretool-bash", Verdict: dlog.Deny},

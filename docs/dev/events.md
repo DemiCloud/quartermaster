@@ -12,6 +12,7 @@ A delegation run has one `id`, shared by every event it produces. Events of a ru
 | attempt | `id`, `tier`, `model`, `ok`, tokens, `secs`; `skipped` set when a backend was passed over | shipped |
 | escalation | `id`, `escalated=true`; the run fell through every tier | shipped |
 | class | `class` on attempt and escalation rows: caller-declared (`--class`, MCP `class`), `[a-z0-9_-]{1,24}`; never inferred | shipped |
+| sup | `sup` on attempt and escalation rows: supervisor model that issued the delegation, self-reported (`--sup`, MCP `sup`), same shape as class; not verified | shipped |
 | outcome | `id`, `outcome` = accepted / reworked / rejected, reported after the fact (`qm outcome`, MCP) | shipped |
 | verified | on an outcome: `verified` (pointer bool) and `check_by`, set by `qm outcome --check CMD [--check-by WHO]`; qm runs CMD via `sh -c` and records exit 0. CLI only, not MCP; worker-authored checks are discounted | shipped |
 | method | on an outcome: `method` = explicit for every report made through `qm outcome` or MCP; `inferred` is reserved and nothing writes it yet. Inferred is the weakest signal and must be labeled wherever shown | shipped (explicit only) |
@@ -27,12 +28,11 @@ Needed to learn which strategies work. Each is optional and additive.
 | Field | Meaning | Reliability |
 |---|---|---|
 | `method=inferred` | an outcome inferred from behavior (no rework of the same paths within N turns) | inferred is weakest; always label it |
-| `sup` | supervisor model that issued the delegation | |
 
 ## Metrics
 
 Shipped in `qm stats`: per tier, counts of accepted / reworked / rejected outcomes and escalations.
-Also shipped: outcome coverage, and a per-class table (runs, accepted, reworked, rejected).
+Also shipped: outcome coverage, and per-class and per-sup tables (runs, accepted, reworked, rejected).
 Planned: the same as rates, plus rework cost (supervisor tokens after a rejected or
 escalated run). They answer whether a rung pays for itself.
 

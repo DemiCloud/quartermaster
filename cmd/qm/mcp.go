@@ -17,6 +17,7 @@ const mcpProtocol = "2025-06-18"
 const delegateDesc = "Run a prompt down the qm tier ladder (local model, free APIs, cheaper Claude) and return the first answer. " +
 	"Set private=false only when the prompt holds no secrets or personal data; the default skips public-only backends. " +
 	"Pass class (short label like read, summarize, code-small) so qm stats can break results down by task type. " +
+	"Pass sup (your own short model name, e.g. opus or sonnet) so qm stats can break results down by supervisor. " +
 	"The result's second block is a delegation id: after using the answer, call delegate_outcome with it."
 
 const outcomeDesc = "After using a delegate result, report how it turned out: accepted (used as is), reworked (needed fixing) or rejected (discarded). " +
@@ -110,6 +111,7 @@ func (s mcpServer) handle(req rpcReq) rpcResp {
 					"tier":    map[string]any{"type": "string", "description": "only this tier"},
 					"private": map[string]any{"type": "boolean", "description": "skip public-only backends (default true)"},
 					"class":   map[string]any{"type": "string", "description": "task class to log, e.g. read or code-small"},
+					"sup":     map[string]any{"type": "string", "description": "your own short model name, e.g. opus or sonnet"},
 				},
 				"required": []string{"prompt"},
 			},
@@ -141,6 +143,7 @@ func (s mcpServer) call(params json.RawMessage) (any, *rpcErr) {
 			Tier    string `json:"tier"`
 			Private *bool  `json:"private"`
 			Class   string `json:"class"`
+			Sup     string `json:"sup"`
 			ID      string `json:"id"`
 			Outcome string `json:"outcome"`
 		} `json:"arguments"`
@@ -166,7 +169,7 @@ func (s mcpServer) call(params json.RawMessage) (any, *rpcErr) {
 	}
 	private := p.Args.Private == nil || *p.Args.Private
 	var diag bytes.Buffer
-	text, id, err := d.exec(context.Background(), p.Args.Prompt, delegateOpts{Tier: p.Args.Tier, Private: private, Class: p.Args.Class}, &diag)
+	text, id, err := d.exec(context.Background(), p.Args.Prompt, delegateOpts{Tier: p.Args.Tier, Private: private, Class: p.Args.Class, Sup: p.Args.Sup}, &diag)
 	if err != nil {
 		return toolResult(diag.String()+"qm: "+err.Error(), true), nil
 	}
