@@ -26,6 +26,7 @@ type Event struct {
 	Skipped   string  `json:"skipped,omitempty"` // why a backend was passed over: cooldown, public_only, unsupported, credential
 	Escalated bool    `json:"escalated,omitempty"`
 	ID        string  `json:"id,omitempty"`      // delegation id shared by every event of one run
+	Class     string  `json:"class,omitempty"`   // task class declared by the caller (read, code-small, ...)
 	Outcome   string  `json:"outcome,omitempty"` // accepted, reworked or rejected; reported after the fact
 	Hook      string  `json:"hook,omitempty"`    // hook name (pretool-bash, ...); set only on hook events
 	Verdict   string  `json:"verdict,omitempty"` // deny, bypass or error; set only on hook events
@@ -50,6 +51,21 @@ const (
 
 // ValidOutcome reports whether s is one of the reportable outcomes.
 func ValidOutcome(s string) bool { return s == Accepted || s == Reworked || s == Rejected }
+
+// ValidClass reports whether s is a usable task class: empty, or 1-24 chars of
+// a-z, 0-9, '-' and '_'. The shape keeps stats tidy and stops prompt text
+// leaking into the log through the class.
+func ValidClass(s string) bool {
+	if len(s) > 24 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
 
 // HasID reports whether ev holds a delegation run with this id.
 func HasID(ev []Event, id string) bool {

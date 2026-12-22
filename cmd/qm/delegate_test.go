@@ -76,6 +76,24 @@ func TestDelegateFallsThroughAndLogs(t *testing.T) {
 	}
 }
 
+func TestDelegateClass(t *testing.T) {
+	var h int
+	s := fakeServer(t, 200, "ok", &h)
+	d := newDispatcher(t, be("a", "llamacpp", s.URL, false)+"[[tier]]\nname = \"t\"\nbackends = [\"a\"]\n")
+	if _, err := d.run(context.Background(), "p", delegateOpts{Class: "read"}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	ev, _ := dlog.ReadAll(d.logPath)
+	if len(ev) != 1 || ev[0].Class != "read" {
+		t.Fatalf("log = %+v", ev)
+	}
+	for _, bad := range []string{"Read", "two words", "fix the bug in auth.go"} {
+		if _, err := d.run(context.Background(), "p", delegateOpts{Class: bad}, &bytes.Buffer{}); err == nil || h != 1 {
+			t.Errorf("class %q: err=%v hits=%d, want rejection before any call", bad, err, h)
+		}
+	}
+}
+
 func TestDelegateStripsTerminalEscapes(t *testing.T) {
 	var h int
 	s := fakeServer(t, 200, `\u001b[31mred\u001b[0m\u001b]0;pwn\u0007 ok`, &h)
