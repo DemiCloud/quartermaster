@@ -151,7 +151,11 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 	case "pretool-file":
 		verdict(hook.ReadsDecide(inp, hook.Reads{StateDir: filepath.Join(stateDefault(), "ladder-reads")}))
 	case "pretool-edit":
-		if t := editRules(inp); t != "" {
+		t, err := editRules(inp)
+		if err != nil {
+			hookEvent(name, dlog.Error, "", "rules: "+err.Error())
+		}
+		if t != "" {
 			out.Write(hook.ContextJSON(t))
 		}
 	case "posttool":
@@ -173,26 +177,27 @@ func hookEvent(name, verdict, rule, msg string) {
 }
 
 // editRules returns the rule text for the file being edited, once per
-// session per language; "" means inject nothing.
-func editRules(inp hook.Input) string {
+// session per language; "" means inject nothing. A bad rules file returns
+// the error so the caller can log it; the hook still fails open.
+func editRules(inp hook.Input) (string, error) {
 	path := inp.FilePath()
 	if path == "" {
-		return ""
+		return "", nil
 	}
 	dir := rules.Dir()
 	cfg, err := rules.Load(dir)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	lang := cfg.Match(path)
 	if lang == "" {
-		return ""
+		return "", nil
 	}
 	text := rules.Text(dir, lang)
 	if text == "" || rules.Seen(filepath.Join(stateDefault(), "rules-seen"), inp.SessionID, lang) {
-		return ""
+		return "", nil
 	}
-	return "Rules for " + lang + " files:\n" + text
+	return "Rules for " + lang + " files:\n" + text, nil
 }
 
 // markers builds the ladder thresholds from the policy; a bad policy
