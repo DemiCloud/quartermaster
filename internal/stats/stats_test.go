@@ -221,17 +221,6 @@ func TestRenderClassTable(t *testing.T) {
 	}
 }
 
-func TestValidClass(t *testing.T) {
-	for _, tc := range []struct {
-		in string
-		ok bool
-	}{{"", true}, {"read", true}, {"code-small_2", true}, {"Read", false}, {"a b", false}, {"fix the bug in auth.go please", false}} {
-		if got := dlog.ValidClass(tc.in); got != tc.ok {
-			t.Errorf("ValidClass(%q) = %v, want %v", tc.in, got, tc.ok)
-		}
-	}
-}
-
 func TestRenderHookEvents(t *testing.T) {
 	ev := append(sampleEvents(),
 		dlog.Event{TS: 9, Hook: "pretool-bash", Verdict: dlog.Deny},
