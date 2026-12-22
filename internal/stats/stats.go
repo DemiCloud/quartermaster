@@ -23,6 +23,15 @@ type Options struct {
 	Claude   []string
 	Prices   map[string]Price // USD per million tokens, by tier; absent means unpriced
 	Baseline string           // tier whose price the offloaded work would otherwise have cost
+	Usage    []ModelUse       // Claude token usage from session transcripts; nil omits the section
+}
+
+// ModelUse is one model's Claude usage, main session or subagents.
+type ModelUse struct {
+	Model                          string
+	Sub                            bool
+	Msgs                           int64
+	In, CacheWrite, CacheRead, Out int64
 }
 
 // Price is a tier's USD price per million tokens.
@@ -346,9 +355,37 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	fmt.Fprintf(&b, "Claude subagents:     %s tokens\n", thousands(claude))
 
 	b.WriteString("note: 'processed' counts every token an off-Claude tier read and wrote; 'net offload' is read minus the result tokens\n")
-	b.WriteString("Claude reads back, over answered calls not reported rejected. Main-session tokens are not logged here.\n")
+	b.WriteString("Claude reads back, over answered calls not reported rejected.\n")
+	renderUsage(&b, opt.Usage, net)
 
 	io.WriteString(w, b.String())
+}
+
+// renderUsage writes the Claude usage table and the share of work done off
+// Claude. Quota weighting is not published, so it shows raw token counts and
+// one ratio over fresh tokens (uncached input, cache writes, output); cache
+// reads are listed but left out of the ratio.
+func renderUsage(b *strings.Builder, use []ModelUse, net int64) {
+	if len(use) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "\n%-24s%7s%12s%12s%14s%11s\n", "claude usage", "msgs", "in", "cache wr", "cache rd", "out")
+	var fresh int64
+	for _, u := range use {
+		who := "main"
+		if u.Sub {
+			who = "sub"
+		}
+		name := strings.TrimPrefix(u.Model, "claude-")
+		fmt.Fprintf(b, "%-5s%-19s%7s%12s%12s%14s%11s\n", who, name, thousands(u.Msgs),
+			thousands(u.In), thousands(u.CacheWrite), thousands(u.CacheRead), thousands(u.Out))
+		fresh += u.In + u.CacheWrite + u.Out
+	}
+	if net > 0 || fresh > 0 {
+		fmt.Fprintf(b, "off-Claude share of fresh tokens: %.1f%% (%s net offload vs %s Claude in+cache wr+out)\n",
+			100*float64(net)/float64(net+fresh), thousands(net), thousands(fresh))
+	}
+	b.WriteString("note: from session transcripts; subagent usage here overlaps the Claude subagents line above\n")
 }
 
 // p95 returns the 95th percentile of v (nearest rank) in seconds,

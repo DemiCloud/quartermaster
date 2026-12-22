@@ -25,7 +25,7 @@ func sampleEvents() []dlog.Event {
 var testOpts = Options{Order: []string{"local", "gemini", "groq", "cloudflare", "kaggle"}}
 
 const note = `note: 'processed' counts every token an off-Claude tier read and wrote; 'net offload' is read minus the result tokens
-Claude reads back, over answered calls not reported rejected. Main-session tokens are not logged here.`
+Claude reads back, over answered calls not reported rejected.`
 
 const tierTable = `tier          calls  fail    tok in   tok out
 claude-sub        1     0      5000      2500
@@ -266,6 +266,28 @@ func TestSavingsIgnoreCallsWithoutOutput(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
+	}
+}
+
+func TestRenderClaudeUsage(t *testing.T) {
+	ev := []dlog.Event{{TS: 1, Tier: "local", ID: "a", Tin: 1_000_000, Tout: 100_000}}
+	opt := Options{Order: []string{"local"}, Usage: []ModelUse{
+		{Model: "claude-sonnet-5-5", Msgs: 2, In: 100_000, CacheWrite: 0, CacheRead: 5_000, Out: 0},
+		{Model: "claude-haiku-5-5", Sub: true, Msgs: 1, In: 0, Out: 0},
+	}}
+	var b strings.Builder
+	Render(&b, ev, false, opt)
+	got := b.String()
+	// net offload 900,000 vs 100,000 fresh => 90.0%
+	for _, want := range []string{"claude usage", "main sonnet-5-5", "sub  haiku-5-5", "off-Claude share of fresh tokens: 90.0%"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	b.Reset()
+	Render(&b, ev, false, Options{Order: []string{"local"}})
+	if strings.Contains(b.String(), "claude usage") {
+		t.Errorf("usage section shown without data:\n%s", b.String())
 	}
 }
 
