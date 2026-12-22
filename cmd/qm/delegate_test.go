@@ -86,6 +86,27 @@ func TestDelegateStripsTerminalEscapes(t *testing.T) {
 	}
 }
 
+func TestDelegateSecretsStayLoopback(t *testing.T) {
+	// "far" is an RFC 5737 address that must never be dialed.
+	var local int
+	l := fakeServer(t, 200, "L", &local)
+	toml := be("far", "llamacpp", "http://192.0.2.1:9", false) + be("near", "llamacpp", l.URL, false) +
+		"[[tier]]\nname = \"t\"\nbackends = [\"far\", \"near\"]\n"
+	d := newDispatcher(t, toml)
+	var errw bytes.Buffer
+	text, err := d.run(context.Background(), "API_KEY=aaaaaaaaaaaaaaaaaaaa", delegateOpts{}, &errw)
+	if err != nil || text != "L" || local != 1 {
+		t.Fatalf("text=%q err=%v local=%d", text, err, local)
+	}
+	if !strings.Contains(errw.String(), "secret assignment") || strings.Contains(errw.String(), "aaaaaaaa") {
+		t.Fatalf("errw = %q", errw.String())
+	}
+	ev, _ := dlog.ReadAll(d.logPath)
+	if len(ev) < 1 || ev[0].Agent != "far" || ev[0].Skipped != "secret" {
+		t.Fatalf("log = %+v", ev)
+	}
+}
+
 func TestDelegatePrivateSkipsPublicOnly(t *testing.T) {
 	var pub, loc int
 	ps := fakeServer(t, 200, "public", &pub)
