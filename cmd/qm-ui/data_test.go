@@ -39,6 +39,8 @@ func TestTierRows(t *testing.T) {
 		{Tier: "haiku", Tin: 1},
 		{Tier: "haiku", Tin: 1},
 		{Tier: "haiku", Tin: 1},
+		{Hook: "pretool-bash", Verdict: "deny"},
+		{ID: "abc", Outcome: "accepted"},
 	}
 	got := tierRows(ev)
 	want := []tierRow{

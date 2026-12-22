@@ -36,6 +36,9 @@ type tierRow struct {
 func tierRows(ev []dlog.Event) []tierRow {
 	m := map[string]*tierRow{}
 	for _, e := range ev {
+		if e.Hook != "" || e.Outcome != "" {
+			continue // hook verdicts and outcomes are not delegation calls
+		}
 		r := m[e.Tier]
 		if r == nil {
 			r = &tierRow{Tier: e.Tier}
