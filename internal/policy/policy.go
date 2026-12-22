@@ -44,6 +44,7 @@ type Ladder struct {
 	Window       Duration `toml:"window"`
 	SkipWindow   Duration `toml:"skip_window"`
 	ExemptAgents []string `toml:"exempt_agents"`
+	Shadow       bool     `toml:"shadow"` // log would_deny instead of denying
 }
 
 // Backend is one configured connection: an instance of a backend class

@@ -131,8 +131,11 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 		hookEvent(name, dlog.Error, "parse input: "+err.Error())
 		return 0
 	}
+	shadow := loadPolicy().Ladder.Shadow
 	verdict := func(d *hook.Decision, bypassed bool) {
 		switch {
+		case d != nil && shadow:
+			hookEvent(name, dlog.Would, "")
 		case d != nil:
 			hookEvent(name, dlog.Deny, "")
 			out.Write(d.JSON())
