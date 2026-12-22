@@ -23,7 +23,7 @@ Requires Go 1.25. Builds are static (`CGO_ENABLED=0`).
     qm auth set NAME     # store a backend credential (0600 file)
     qm delegate          # run a stdin prompt down the tier ladder
     qm mcp               # serve the delegate tool over MCP stdio
-    qm stats             # delegation report
+    qm stats             # delegation report + Claude token usage from session transcripts
     qm doctor            # check installed hooks
 
 Hooks edit `settings.json`, always reversibly:

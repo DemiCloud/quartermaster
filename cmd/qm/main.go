@@ -15,6 +15,7 @@ import (
 	"github.com/demicloud/quartermaster/internal/policy"
 	"github.com/demicloud/quartermaster/internal/rules"
 	"github.com/demicloud/quartermaster/internal/stats"
+	"github.com/demicloud/quartermaster/internal/transcript"
 	"github.com/demicloud/quartermaster/internal/version"
 )
 
@@ -110,8 +111,32 @@ func runStats(args []string, out, errw io.Writer) int {
 		return 1
 	}
 	cutoff := time.Now().Add(-time.Duration(*days) * 24 * time.Hour).Unix()
-	stats.Render(out, dlog.Since(ev, cutoff), *byProject, statsOptions(loadPolicy()))
+	opt := statsOptions(loadPolicy())
+	opt.Usage = claudeUsage(time.Unix(cutoff, 0))
+	stats.Render(out, dlog.Since(ev, cutoff), *byProject, opt)
 	return 0
+}
+
+// claudeUsage totals Claude token use from session transcripts; it fails soft.
+func claudeUsage(since time.Time) []stats.ModelUse {
+	dir := os.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil
+		}
+		dir = filepath.Join(home, ".claude")
+	}
+	rows, err := transcript.Scan(filepath.Join(dir, "projects"), since)
+	if err != nil {
+		return nil
+	}
+	use := make([]stats.ModelUse, len(rows))
+	for i, r := range rows {
+		use[i] = stats.ModelUse{Model: r.Model, Sub: r.Sub, Msgs: r.Msgs,
+			In: r.In, CacheWrite: r.CacheWrite, CacheRead: r.CacheRead, Out: r.Out}
+	}
+	return use
 }
 
 // runHook fails open: any error exits 0 with no output.
