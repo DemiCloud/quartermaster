@@ -36,6 +36,7 @@ type Event struct {
 const (
 	Deny   = "deny"
 	Error  = "error"
+	Would  = "would_deny" // shadow mode: the hook would have denied but let the call through
 	Bypass = "bypass" // allowed only via an escape hatch: builtin-insufficient comment, ladder-ack, skip marker
 )
 

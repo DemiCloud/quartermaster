@@ -216,3 +216,27 @@ func TestHookBypassLogged(t *testing.T) {
 		})
 	}
 }
+
+func TestHookShadowMode(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log.jsonl")
+	pol := filepath.Join(dir, "ladder.toml")
+	if err := os.WriteFile(pol, []byte("[ladder]\nshadow = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("QM_LOG", log)
+	t.Setenv("HOME", dir)
+	t.Setenv("QM_POLICY", pol)
+	var out, errw bytes.Buffer
+	in := `{"tool_name":"Agent","tool_input":{"subagent_type":"worker"}}`
+	if rc := run([]string{"hook", "pretool-agent"}, strings.NewReader(in), &out, &errw); rc != 0 {
+		t.Fatalf("rc=%d", rc)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("shadow mode must not deny, got %q", out.String())
+	}
+	b, _ := os.ReadFile(log)
+	if !strings.Contains(string(b), `"verdict":"would_deny"`) {
+		t.Fatalf("log %q missing would_deny", b)
+	}
+}

@@ -205,7 +205,7 @@ func TestRenderHookEvents(t *testing.T) {
 	var b strings.Builder
 	Render(&b, ev, false, testOpts)
 	got := b.String()
-	if !strings.Contains(got, "hook            denied bypassed  errors\nposttool             0        0       1\npretool-bash         2        1       1\n") {
+	if !strings.Contains(got, "hook            denied  would bypassed  errors\nposttool             0      0        0       1\npretool-bash         2      0        1       1\n") {
 		t.Fatalf("hook table missing:\n%s", got)
 	}
 	if !strings.Contains(got, tierTable) {
