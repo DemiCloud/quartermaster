@@ -152,6 +152,29 @@ func TestEditRules(t *testing.T) {
 	}
 }
 
+func TestEditRulesBadFileLogged(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log.jsonl")
+	t.Setenv("QM_LOG", log)
+	t.Setenv("QM_RULES_DIR", dir)
+	t.Setenv("QM_STATE", t.TempDir())
+	if err := os.WriteFile(filepath.Join(dir, "rules.toml"), []byte("not [valid toml"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errw bytes.Buffer
+	in := `{"tool_name":"Edit","session_id":"s1","tool_input":{"file_path":"/x/a.go"}}`
+	if rc := run([]string{"hook", "pretool-edit"}, strings.NewReader(in), &out, &errw); rc != 0 {
+		t.Fatalf("rc=%d", rc)
+	}
+	if out.Len() != 0 {
+		t.Errorf("bad rules file must inject nothing: %q", out.String())
+	}
+	b, _ := os.ReadFile(log)
+	if !strings.Contains(string(b), `"hook":"pretool-edit","verdict":"error"`) {
+		t.Fatalf("log %q missing pretool-edit error", b)
+	}
+}
+
 func TestHookTelemetry(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log.jsonl")
