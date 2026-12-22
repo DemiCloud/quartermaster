@@ -39,6 +39,9 @@ Installed hooks:
 - `pretool-file`: checkpoint on large Read/Edit/Write
 - `pretool-edit`: inject per-language rules once per session
 - `posttool`: record delegation and token usage
+- `autonomous-start`, `autonomous-stop`: keep working while you are away, until you return
+- `checkpoint-stop`: write a handoff when the context grows large
+- `session-handoff`: inject `.scratch/HANDOFF.md` after `/clear` or compaction
 
 Hooks fail open: an internal error exits 0 with no output, so a qm bug never blocks a session.
 Hooks never write inside your repo; state lives in XDG directories.
@@ -53,7 +56,12 @@ Policy keys (`ladder.toml`):
 | `[ladder] shadow` | log `would_deny` instead of denying |
 | `[ladder] baseline` | tier whose price offloaded work would otherwise have cost; enables savings in `qm stats` |
 | `[ladder] baseline_in`, `baseline_out` | alternative to `baseline`: a USD per million price pair, for when no tier carries the Claude price |
+| `[[backend]] public_only` | the backend only receives input marked `--public`; `qm policy check` warns on remote backends without it |
 | `[[tier]] price_in`, `price_out` | USD per million input/output tokens; 0 means free or unpriced |
+
+`qm delegate` treats input as private unless you pass `--public`: `public_only` backends are
+skipped. If the prompt looks like it contains a credential, every non-loopback backend is skipped
+too, whatever the flag; only the kind is reported, never the value.
 
 `qm inventory` lists skills, agents, plugins, MCP servers and hooks. `qm lint context` checks
 CLAUDE.md/AGENTS.md files against a size budget. `qm batch` runs a Python script on a free
