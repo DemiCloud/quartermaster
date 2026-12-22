@@ -1,0 +1,42 @@
+# Delegation events
+
+Log: `$QM_LOG` or `~/.local/share/delegation/log.jsonl`. Append-only JSONL, one `dlog.Event` per line.
+Readers skip malformed lines; new fields are additive and `omitempty`, so old logs stay valid.
+
+## Run model
+
+A delegation run has one `id`, shared by every event it produces. Events of a run:
+
+| Event | Row shape | Status |
+|---|---|---|
+| attempt | `id`, `tier`, `model`, `ok`, tokens, `secs`; `skipped` set when a backend was passed over | shipped |
+| escalation | `id`, `escalated=true`; the run fell through every tier | shipped |
+| outcome | `id`, `outcome` = accepted / reworked / rejected, reported after the fact (`qm outcome`, MCP) | shipped |
+| hook | `hook`, `verdict`, `rule`; no `id` | shipped |
+
+Escalation within a run is flat: later attempts share the `id`. There is no `parent_id`; add one only
+if a run ever spawns a child run.
+
+## Planned fields
+
+Needed to learn which strategies work. Each is optional and additive.
+
+| Field | Meaning | Reliability |
+|---|---|---|
+| `class` | task class given by the caller (read, code-small, ...) | caller-declared |
+| `verified` | pointer bool: the check command exited 0, recorded by qm | highest |
+| `check_by` | who wrote the check: preexisting / supervisor / worker; worker-authored checks are discounted | |
+| `method` | on an outcome: explicit or inferred (no rework of the same paths within N turns) | inferred is weakest; always label it |
+| `sup` | supervisor model that issued the delegation | |
+
+## Metrics
+
+Shipped in `qm stats`: per tier, counts of accepted / reworked / rejected outcomes and escalations.
+Planned: the same per class, as rates, plus rework cost (supervisor tokens after a rejected or
+escalated run). They answer whether a rung pays for itself.
+
+Outcomes only exist when someone reports them, so coverage (runs with an outcome / all runs) must be
+shown next to any rate.
+
+Policy changes derived from them are proposals the user approves. Policy stays data; nothing routes
+automatically.
