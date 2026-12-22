@@ -197,6 +197,33 @@ func TestSkipsDoNotCountAsUsage(t *testing.T) {
 	}
 }
 
+func TestParseDelegateArgsPrivateByDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		tier    string
+		private bool
+	}{
+		{"default", nil, "", true},
+		{"public opt-out", []string{"--public"}, "", false},
+		{"tier", []string{"-t", "local"}, "local", true},
+		{"tier and public", []string{"-t", "groq", "--public"}, "groq", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o, err := parseDelegateArgs(tc.args, &bytes.Buffer{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if o.Tier != tc.tier || o.Private != tc.private {
+				t.Fatalf("got %+v, want tier=%q private=%v", o, tc.tier, tc.private)
+			}
+		})
+	}
+	if _, err := parseDelegateArgs([]string{"--private"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("--private flag should no longer exist")
+	}
+}
+
 func TestRecordOutcome(t *testing.T) {
 	var h int
 	s := fakeServer(t, 200, "x", &h)
