@@ -292,9 +292,13 @@ func runPolicy(args []string, out, errw io.Writer) int {
 		return 2
 	}
 	path := policy.DefaultPath()
-	if _, err := policy.Load(path); err != nil {
+	p, err := policy.Load(path)
+	if err != nil {
 		fmt.Fprintln(errw, "qm:", err)
 		return 1
+	}
+	for _, w := range p.Warnings() {
+		fmt.Fprintln(errw, "qm: warning:", w)
 	}
 	if _, err := os.Stat(path); err != nil {
 		fmt.Fprintf(out, "no policy file at %s; defaults are valid\n", path)
