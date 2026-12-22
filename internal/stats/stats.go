@@ -89,6 +89,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	checked := make(map[string]bool)    // id -> qm-run check passed, from the last outcome
 	runs, escRuns := make(map[string]bool), make(map[string]bool)
 	classOf := make(map[string]string) // id -> caller-declared task class
+	supOf := make(map[string]string)   // id -> caller-declared supervisor model
 	type hookStat struct{ deny, would, bypass, errs int }
 	hooks := make(map[string]*hookStat)
 	rules := make(map[string]int) // deny and would_deny by rule
@@ -126,6 +127,9 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 			runs[e.ID] = true
 			if e.Class != "" {
 				classOf[e.ID] = e.Class
+			}
+			if e.Sup != "" {
+				supOf[e.ID] = e.Sup
 			}
 			if e.Escalated {
 				escRuns[e.ID] = true
@@ -333,18 +337,24 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 			if pass+fail > 0 {
 				fmt.Fprintf(&b, "verified: %d of %d rated checked by qm (%d passed, %d failed)\n", pass+fail, rated, pass, fail)
 			}
-			if len(classOf) > 0 {
-				type classStat struct{ runs, acc, rew, rej int }
-				classes := make(map[string]*classStat)
+			for _, br := range []struct {
+				name string
+				of   map[string]string
+			}{{"class", classOf}, {"sup", supOf}} {
+				if len(br.of) == 0 {
+					continue
+				}
+				type labelStat struct{ runs, acc, rew, rej int }
+				labels := make(map[string]*labelStat)
 				for id := range runs {
-					c := classOf[id]
+					c := br.of[id]
 					if c == "" {
 						c = "-"
 					}
-					cs := classes[c]
+					cs := labels[c]
 					if cs == nil {
-						cs = &classStat{}
-						classes[c] = cs
+						cs = &labelStat{}
+						labels[c] = cs
 					}
 					cs.runs++
 					switch final[id] {
@@ -356,9 +366,9 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 						cs.rej++
 					}
 				}
-				fmt.Fprintf(&b, "%-14s%6s%6s%6s%6s\n", "class", "runs", "acc", "rew", "rej")
-				for _, c := range sortedKeys(classes) {
-					cs := classes[c]
+				fmt.Fprintf(&b, "%-14s%6s%6s%6s%6s\n", br.name, "runs", "acc", "rew", "rej")
+				for _, c := range sortedKeys(labels) {
+					cs := labels[c]
 					fmt.Fprintf(&b, "%-14s%6d%6d%6d%6d\n", c, cs.runs, cs.acc, cs.rew, cs.rej)
 				}
 			}

@@ -27,6 +27,7 @@ type Event struct {
 	Escalated bool    `json:"escalated,omitempty"`
 	ID        string  `json:"id,omitempty"`       // delegation id shared by every event of one run
 	Class     string  `json:"class,omitempty"`    // task class declared by the caller (read, code-small, ...)
+	Sup       string  `json:"sup,omitempty"`      // supervisor model that issued the delegation, self-reported by the caller
 	Outcome   string  `json:"outcome,omitempty"`  // accepted, reworked or rejected; reported after the fact
 	Verified  *bool   `json:"verified,omitempty"` // outcome events: the check command exited 0, as run by qm
 	CheckBy   string  `json:"check_by,omitempty"` // who wrote the check: preexisting, supervisor or worker
@@ -88,6 +89,9 @@ func ValidClass(s string) bool {
 	}
 	return true
 }
+
+// ValidSup reports whether s is a usable supervisor label; same shape as a class.
+func ValidSup(s string) bool { return ValidClass(s) }
 
 // HasID reports whether ev holds a delegation run with this id.
 func HasID(ev []Event, id string) bool {

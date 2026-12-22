@@ -44,6 +44,7 @@ type delegateOpts struct {
 	Tier    string // restrict to one tier; empty means all, in order
 	Private bool   // input is private: skip public_only backends
 	Class   string // caller-declared task class, logged with the run
+	Sup     string // caller-declared supervisor model, logged with the run
 }
 
 // order returns the tier's backends: file order, or fewest calls today first
@@ -97,6 +98,9 @@ func (d dispatcher) exec(ctx context.Context, prompt string, o delegateOpts, err
 	if !dlog.ValidClass(o.Class) {
 		return "", "", fmt.Errorf("invalid class %q: use up to 24 of a-z 0-9 - _", o.Class)
 	}
+	if !dlog.ValidSup(o.Sup) {
+		return "", "", fmt.Errorf("invalid sup %q: use up to 24 of a-z 0-9 - _", o.Sup)
+	}
 	id := newID()
 	last := o.Tier // the tier the ladder was last in: where the work escalates from
 	byName := make(map[string]policy.Backend, len(d.pol.Backends))
@@ -126,7 +130,7 @@ func (d dispatcher) exec(ctx context.Context, prompt string, o delegateOpts, err
 				d.skip(id, t.Name, b.Name, "secret")
 				continue
 			}
-			text, err := d.try(ctx, id, o.Class, t.Name, b, prompt)
+			text, err := d.try(ctx, id, o.Class, o.Sup, t.Name, b, prompt)
 			if err != nil {
 				fmt.Fprintf(errw, "qm: %s/%s: %s\n", t.Name, b.Name, sanitize.Text(err.Error()))
 				continue
@@ -135,11 +139,11 @@ func (d dispatcher) exec(ctx context.Context, prompt string, o delegateOpts, err
 		}
 	}
 	cwd, _ := os.Getwd()
-	_ = dlog.Append(d.logPath, dlog.Event{TS: d.now().Unix(), Tier: last, CWD: filepath.Base(cwd), Escalated: true, ID: id, Class: o.Class})
+	_ = dlog.Append(d.logPath, dlog.Event{TS: d.now().Unix(), Tier: last, CWD: filepath.Base(cwd), Escalated: true, ID: id, Class: o.Class, Sup: o.Sup})
 	return "", id, errors.New("no eligible backend answered")
 }
 
-func (d dispatcher) try(ctx context.Context, id, class, tier string, b policy.Backend, prompt string) (string, error) {
+func (d dispatcher) try(ctx context.Context, id, class, sup, tier string, b policy.Backend, prompt string) (string, error) {
 	// Touch the marker first: a failed or rate-limited try still counts.
 	_ = os.MkdirAll(d.markerDir, 0o755)
 	_ = os.WriteFile(filepath.Join(d.markerDir, tier), nil, 0o644)
@@ -162,7 +166,7 @@ func (d dispatcher) try(ctx context.Context, id, class, tier string, b policy.Ba
 		secrets = append(secrets, v)
 	}
 	cwd, _ := os.Getwd()
-	ev := dlog.Event{Tier: tier, Agent: b.Name, Model: b.Model, CWD: filepath.Base(cwd), ID: id, Class: class}
+	ev := dlog.Event{Tier: tier, Agent: b.Name, Model: b.Model, CWD: filepath.Base(cwd), ID: id, Class: class, Sup: sup}
 	res, err := d.client.Chat(ctx, spec, prompt)
 	if err != nil {
 		no := false
@@ -197,15 +201,16 @@ func parseDelegateArgs(args []string, errw io.Writer) (delegateOpts, error) {
 	tier := fs.StringP("tier", "t", "", "only this tier")
 	public := fs.Bool("public", false, "input is not private: allow public-only backends")
 	class := fs.String("class", "", "task class to log (read, code-small, ...)")
+	sup := fs.String("sup", "", "supervisor model issuing this (opus, sonnet, ...)")
 	fs.Usage = func() {
 		fmt.Fprintln(errw, "qm delegate - run a prompt (stdin) down the tier ladder")
-		fmt.Fprintln(errw, "usage: qm delegate [-t TIER] [--public] [--class NAME]")
+		fmt.Fprintln(errw, "usage: qm delegate [-t TIER] [--public] [--class NAME] [--sup MODEL]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
 		return delegateOpts{}, err
 	}
-	return delegateOpts{Tier: *tier, Private: !*public, Class: *class}, nil
+	return delegateOpts{Tier: *tier, Private: !*public, Class: *class, Sup: *sup}, nil
 }
 
 func runDelegate(args []string, in io.Reader, out, errw io.Writer) int {
