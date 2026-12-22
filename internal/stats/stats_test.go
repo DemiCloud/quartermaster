@@ -186,6 +186,7 @@ func TestRenderOutcomesSkipsAndNet(t *testing.T) {
 		"gemini: 1 escalated\n",
 		"local: 2 skipped (credential 1, public_only 1)\n",
 		"delegations: 4, 1 fell through the whole ladder (25%)\n",
+		"outcomes: 3 of 4 delegations rated (75%)\n",
 		"net offload:          1,350 tokens\n", // r3 rejected; r1 900 + r2 450
 	} {
 		if !strings.Contains(got, want) {

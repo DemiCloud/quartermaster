@@ -302,6 +302,13 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 		}
 		if len(runs) > 0 {
 			fmt.Fprintf(&b, "delegations: %d, %d fell through the whole ladder (%d%%)\n", len(runs), len(escRuns), len(escRuns)*100/len(runs))
+			rated := 0
+			for id := range final {
+				if runs[id] {
+					rated++
+				}
+			}
+			fmt.Fprintf(&b, "outcomes: %d of %d delegations rated (%d%%)\n", rated, len(runs), rated*100/len(runs))
 		}
 	}
 
