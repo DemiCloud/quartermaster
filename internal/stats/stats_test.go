@@ -195,6 +195,43 @@ func TestRenderOutcomesSkipsAndNet(t *testing.T) {
 	}
 }
 
+func TestRenderClassTable(t *testing.T) {
+	ev := []dlog.Event{
+		{TS: 1, Tier: "local", ID: "r1", Class: "read", Tin: 10, Tout: 5},
+		{TS: 2, Tier: "local", ID: "r2", Class: "read", Tin: 10, Tout: 5},
+		{TS: 3, Tier: "local", ID: "r3", Class: "code-small", Tin: 10, Tout: 5},
+		{TS: 4, Tier: "local", ID: "r4", Tin: 10, Tout: 5},
+		{TS: 5, ID: "r1", Outcome: dlog.Accepted},
+		{TS: 6, ID: "r2", Outcome: dlog.Rejected},
+		{TS: 7, ID: "r3", Outcome: dlog.Reworked},
+	}
+	var sb strings.Builder
+	Render(&sb, ev, false, Options{Order: []string{"local"}})
+	want := "class           runs   acc   rew   rej\n" +
+		"-                  1     0     0     0\n" +
+		"code-small         1     0     1     0\n" +
+		"read               2     1     0     1\n"
+	if !strings.Contains(sb.String(), want) {
+		t.Fatalf("class table missing:\n%s", sb.String())
+	}
+	sb.Reset()
+	Render(&sb, ev[3:4], false, Options{Order: []string{"local"}})
+	if strings.Contains(sb.String(), "class ") {
+		t.Fatalf("class table shown with no classes:\n%s", sb.String())
+	}
+}
+
+func TestValidClass(t *testing.T) {
+	for _, tc := range []struct {
+		in string
+		ok bool
+	}{{"", true}, {"read", true}, {"code-small_2", true}, {"Read", false}, {"a b", false}, {"fix the bug in auth.go please", false}} {
+		if got := dlog.ValidClass(tc.in); got != tc.ok {
+			t.Errorf("ValidClass(%q) = %v, want %v", tc.in, got, tc.ok)
+		}
+	}
+}
+
 func TestRenderHookEvents(t *testing.T) {
 	ev := append(sampleEvents(),
 		dlog.Event{TS: 9, Hook: "pretool-bash", Verdict: dlog.Deny},

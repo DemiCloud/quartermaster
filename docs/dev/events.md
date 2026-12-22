@@ -11,6 +11,7 @@ A delegation run has one `id`, shared by every event it produces. Events of a ru
 |---|---|---|
 | attempt | `id`, `tier`, `model`, `ok`, tokens, `secs`; `skipped` set when a backend was passed over | shipped |
 | escalation | `id`, `escalated=true`; the run fell through every tier | shipped |
+| class | `class` on attempt and escalation rows: caller-declared (`--class`, MCP `class`), `[a-z0-9_-]{1,24}`; never inferred | shipped |
 | outcome | `id`, `outcome` = accepted / reworked / rejected, reported after the fact (`qm outcome`, MCP) | shipped |
 | hook | `hook`, `verdict`, `rule`; no `id` | shipped |
 
@@ -23,7 +24,6 @@ Needed to learn which strategies work. Each is optional and additive.
 
 | Field | Meaning | Reliability |
 |---|---|---|
-| `class` | task class given by the caller (read, code-small, ...) | caller-declared |
 | `verified` | pointer bool: the check command exited 0, recorded by qm | highest |
 | `check_by` | who wrote the check: preexisting / supervisor / worker; worker-authored checks are discounted | |
 | `method` | on an outcome: explicit or inferred (no rework of the same paths within N turns) | inferred is weakest; always label it |
@@ -32,7 +32,8 @@ Needed to learn which strategies work. Each is optional and additive.
 ## Metrics
 
 Shipped in `qm stats`: per tier, counts of accepted / reworked / rejected outcomes and escalations.
-Planned: the same per class, as rates, plus rework cost (supervisor tokens after a rejected or
+Also shipped: outcome coverage, and a per-class table (runs, accepted, reworked, rejected).
+Planned: the same as rates, plus rework cost (supervisor tokens after a rejected or
 escalated run). They answer whether a rung pays for itself.
 
 Outcomes only exist when someone reports them, so coverage (runs with an outcome / all runs) must be

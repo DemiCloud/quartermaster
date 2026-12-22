@@ -87,6 +87,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	answered := make(map[string]string) // id -> tier that answered
 	final := make(map[string]string)    // id -> outcome
 	runs, escRuns := make(map[string]bool), make(map[string]bool)
+	classOf := make(map[string]string) // id -> caller-declared task class
 	type hookStat struct{ deny, would, bypass, errs int }
 	hooks := make(map[string]*hookStat)
 	rules := make(map[string]int) // deny and would_deny by rule
@@ -117,6 +118,9 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 			continue
 		case e.ID != "":
 			runs[e.ID] = true
+			if e.Class != "" {
+				classOf[e.ID] = e.Class
+			}
 			if e.Escalated {
 				escRuns[e.ID] = true
 			}
@@ -309,6 +313,35 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 				}
 			}
 			fmt.Fprintf(&b, "outcomes: %d of %d delegations rated (%d%%)\n", rated, len(runs), rated*100/len(runs))
+			if len(classOf) > 0 {
+				type classStat struct{ runs, acc, rew, rej int }
+				classes := make(map[string]*classStat)
+				for id := range runs {
+					c := classOf[id]
+					if c == "" {
+						c = "-"
+					}
+					cs := classes[c]
+					if cs == nil {
+						cs = &classStat{}
+						classes[c] = cs
+					}
+					cs.runs++
+					switch final[id] {
+					case dlog.Accepted:
+						cs.acc++
+					case dlog.Reworked:
+						cs.rew++
+					case dlog.Rejected:
+						cs.rej++
+					}
+				}
+				fmt.Fprintf(&b, "%-14s%6s%6s%6s%6s\n", "class", "runs", "acc", "rew", "rej")
+				for _, c := range sortedKeys(classes) {
+					cs := classes[c]
+					fmt.Fprintf(&b, "%-14s%6d%6d%6d%6d\n", c, cs.runs, cs.acc, cs.rew, cs.rej)
+				}
+			}
 		}
 	}
 

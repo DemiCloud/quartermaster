@@ -108,6 +108,7 @@ func (s mcpServer) handle(req rpcReq) rpcResp {
 					"prompt":  map[string]any{"type": "string", "description": "the full prompt"},
 					"tier":    map[string]any{"type": "string", "description": "only this tier"},
 					"private": map[string]any{"type": "boolean", "description": "skip public-only backends (default true)"},
+					"class":   map[string]any{"type": "string", "description": "task class to log, e.g. read or code-small"},
 				},
 				"required": []string{"prompt"},
 			},
@@ -138,6 +139,7 @@ func (s mcpServer) call(params json.RawMessage) (any, *rpcErr) {
 			Prompt  string `json:"prompt"`
 			Tier    string `json:"tier"`
 			Private *bool  `json:"private"`
+			Class   string `json:"class"`
 			ID      string `json:"id"`
 			Outcome string `json:"outcome"`
 		} `json:"arguments"`
@@ -163,7 +165,7 @@ func (s mcpServer) call(params json.RawMessage) (any, *rpcErr) {
 	}
 	private := p.Args.Private == nil || *p.Args.Private
 	var diag bytes.Buffer
-	text, id, err := d.exec(context.Background(), p.Args.Prompt, delegateOpts{Tier: p.Args.Tier, Private: private}, &diag)
+	text, id, err := d.exec(context.Background(), p.Args.Prompt, delegateOpts{Tier: p.Args.Tier, Private: private, Class: p.Args.Class}, &diag)
 	if err != nil {
 		return toolResult(diag.String()+"qm: "+err.Error(), true), nil
 	}
