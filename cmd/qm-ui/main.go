@@ -15,7 +15,7 @@ import (
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/install"
 	"github.com/demicloud/quartermaster/internal/inventory"
-	"github.com/demicloud/quartermaster/internal/paths"
+	"github.com/demicloud/quartermaster/internal/target"
 	"github.com/demicloud/quartermaster/internal/version"
 )
 
@@ -48,6 +48,9 @@ type window struct {
 	simFail         bool
 	errMsg          string
 	loaded          time.Time
+	tgt             target.Target
+	targets         []target.Target // WSL distros; Local is implicit
+	status          string          // transient status-bar text, e.g. connecting
 }
 
 func claudeDir() string {
@@ -57,9 +60,6 @@ func claudeDir() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".claude")
 }
-
-// stateDir is qm's own state directory.
-func stateDir() string { return paths.State() }
 
 func (w *window) init() {
 	w.find.Placeholder = "Filter"
@@ -158,7 +158,9 @@ func (w *window) init() {
 		i := i
 		w.tables[i].OnMenu = func(r int) []ui.MenuItem { return w.rowMenu(i, r) }
 	}
+	w.tgt = localTarget()
 	w.reload()
+	w.discover()
 }
 
 // policyTab is the index of the Policy tab, which has no table.
@@ -166,7 +168,7 @@ func policyTab() int { return len(kinds) + 4 }
 
 // runSim dry-runs the hooks on the typed tool call via `qm policy simulate`.
 func (w *window) runSim() {
-	out, err := simulate(qmBinary(), w.simTool.Text, w.simArg.Text)
+	out, err := w.simulate(w.simTool.Text, w.simArg.Text)
 	w.simOut, w.simFail = out, err != nil
 	if err != nil {
 		w.simOut = err.Error()
@@ -197,7 +199,7 @@ func (w *window) drawPolicy(c *ui.Canvas, r ui.Rect) {
 // reload rescans the config directory and the delegation log.
 func (w *window) reload() {
 	w.errMsg = ""
-	items, err := inventory.Scan(claudeDir())
+	items, err := inventory.Scan(w.tgt.Claude)
 	if err != nil {
 		w.errMsg = err.Error()
 	}
@@ -206,7 +208,7 @@ func (w *window) reload() {
 		w.rows[i] = itemRows(items, k.kind)
 		w.tables[i].Refresh()
 	}
-	ev, err := dlog.ReadAll(dlog.DefaultPath())
+	ev, err := dlog.ReadAll(w.tgt.Log)
 	if err != nil && w.errMsg == "" {
 		w.errMsg = err.Error()
 	}
@@ -225,7 +227,7 @@ func (w *window) reload() {
 // togglePlugin flips one plugin in settings.json (backed up first), then rescans.
 func (w *window) togglePlugin(tab, row int) {
 	r := w.rows[tab][row]
-	err := install.SetPlugin(filepath.Join(claudeDir(), "settings.json"), stateDir(), r[0], r[1] == "off", time.Now())
+	err := install.SetPlugin(filepath.Join(w.tgt.Claude, "settings.json"), w.tgt.State, r[0], r[1] == "off", time.Now())
 	w.reload()
 	if err != nil {
 		w.errMsg = err.Error()
@@ -260,6 +262,9 @@ func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
 	status := fmt.Sprintf("%d shown, updated %s", t.Shown(), w.loaded.Format("15:04:05"))
 	if w.tabs.Selected == len(kinds)+2 {
 		status += ", " + w.coverage
+	}
+	if w.status != "" {
+		status = w.status
 	}
 	if w.errMsg != "" {
 		status = w.errMsg
@@ -313,7 +318,11 @@ func main() {
 		Borderless: true,
 		HitTest:    w.HitTest,
 	})
-	stop := w.app.Every(5*time.Second, w.reload)
+	stop := w.app.Every(5*time.Second, func() {
+		if w.due(time.Now()) {
+			w.reload()
+		}
+	})
 	defer stop()
 	w.app.Post(func() { w.app.Show() })
 	if err := w.app.Run(); err != nil {

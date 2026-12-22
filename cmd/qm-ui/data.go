@@ -5,12 +5,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/inventory"
+	"github.com/demicloud/quartermaster/internal/target"
 )
 
 // itemRows returns the inventory rows of one kind as name, state, source, detail.
@@ -99,7 +101,11 @@ func simArgs(tool, arg string) []string {
 // qmBinary finds qm next to qm-ui, else on PATH.
 func qmBinary() string {
 	if exe, err := os.Executable(); err == nil {
-		p := filepath.Join(filepath.Dir(exe), "qm")
+		name := "qm"
+		if runtime.GOOS == "windows" {
+			name = "qm.exe"
+		}
+		p := filepath.Join(filepath.Dir(exe), name)
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
@@ -107,12 +113,20 @@ func qmBinary() string {
 	return "qm"
 }
 
+// simulate runs qm for the current target: directly when local, through wsl.exe otherwise.
+func (w *window) simulate(tool, arg string) (string, error) {
+	if w.tgt.Kind == target.WSL {
+		return simulate("wsl.exe", []string{"-d", w.tgt.Distro, "--", "qm"}, tool, arg)
+	}
+	return simulate(qmBinary(), nil, tool, arg)
+}
+
 // simulate runs the qm binary bin on a tool call and returns its one-line verdict.
-func simulate(bin, tool, arg string) (string, error) {
+func simulate(bin string, pre []string, tool, arg string) (string, error) {
 	if strings.TrimSpace(tool) == "" {
 		return "", fmt.Errorf("enter a tool name")
 	}
-	out, err := exec.Command(bin, simArgs(tool, arg)...).CombinedOutput()
+	out, err := exec.Command(bin, append(pre, simArgs(tool, arg)...)...).CombinedOutput()
 	res := strings.TrimSpace(string(out))
 	if err != nil {
 		if res == "" {
