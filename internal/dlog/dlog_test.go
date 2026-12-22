@@ -11,6 +11,17 @@ import (
 
 func boolPtr(b bool) *bool { return &b }
 
+func TestValidClass(t *testing.T) {
+	for _, tc := range []struct {
+		in string
+		ok bool
+	}{{"", true}, {"read", true}, {"code-small_2", true}, {"Read", false}, {"a b", false}, {"fix the bug in auth.go please", false}} {
+		if got := ValidClass(tc.in); got != tc.ok {
+			t.Errorf("ValidClass(%q) = %v, want %v", tc.in, got, tc.ok)
+		}
+	}
+}
+
 func TestFailed(t *testing.T) {
 	tests := []struct {
 		name string
