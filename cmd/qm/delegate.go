@@ -19,6 +19,7 @@ import (
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/hook"
 	"github.com/demicloud/quartermaster/internal/policy"
+	"github.com/demicloud/quartermaster/internal/sanitize"
 )
 
 const (
@@ -114,7 +115,7 @@ func (d dispatcher) exec(ctx context.Context, prompt string, o delegateOpts, err
 			}
 			text, err := d.try(ctx, id, t.Name, b, prompt)
 			if err != nil {
-				fmt.Fprintf(errw, "qm: %s/%s: %v\n", t.Name, b.Name, err)
+				fmt.Fprintf(errw, "qm: %s/%s: %s\n", t.Name, b.Name, sanitize.Text(err.Error()))
 				continue
 			}
 			return text, id, nil
@@ -158,7 +159,7 @@ func (d dispatcher) try(ctx context.Context, id, tier string, b policy.Backend, 
 	}
 	ev.Tin, ev.Tout, ev.Secs = res.Tin, res.Tout, res.Secs
 	_ = dlog.Append(d.logPath, ev)
-	return res.Text, nil
+	return sanitize.Text(res.Text), nil
 }
 
 // defaultDispatcher loads the user's policy and wires the real stores.

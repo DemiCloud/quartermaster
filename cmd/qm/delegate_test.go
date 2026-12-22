@@ -76,6 +76,16 @@ func TestDelegateFallsThroughAndLogs(t *testing.T) {
 	}
 }
 
+func TestDelegateStripsTerminalEscapes(t *testing.T) {
+	var h int
+	s := fakeServer(t, 200, `\u001b[31mred\u001b[0m\u001b]0;pwn\u0007 ok`, &h)
+	d := newDispatcher(t, be("a", "llamacpp", s.URL, false)+"[[tier]]\nname = \"t\"\nbackends = [\"a\"]\n")
+	text, err := d.run(context.Background(), "p", delegateOpts{}, &bytes.Buffer{})
+	if err != nil || text != "red ok" {
+		t.Fatalf("text=%q err=%v", text, err)
+	}
+}
+
 func TestDelegatePrivateSkipsPublicOnly(t *testing.T) {
 	var pub, loc int
 	ps := fakeServer(t, 200, "public", &pub)
