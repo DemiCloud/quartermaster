@@ -15,6 +15,7 @@ import (
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/install"
 	"github.com/demicloud/quartermaster/internal/inventory"
+	"github.com/demicloud/quartermaster/internal/paths"
 	"github.com/demicloud/quartermaster/internal/version"
 )
 
@@ -48,17 +49,8 @@ func claudeDir() string {
 	return filepath.Join(home, ".claude")
 }
 
-// stateDir matches qm's own state directory (QM_STATE, XDG_STATE_HOME).
-func stateDir() string {
-	if p := os.Getenv("QM_STATE"); p != "" {
-		return p
-	}
-	if x := os.Getenv("XDG_STATE_HOME"); x != "" {
-		return filepath.Join(x, "quartermaster")
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "state", "quartermaster")
-}
+// stateDir is qm's own state directory.
+func stateDir() string { return paths.State() }
 
 func (w *window) init() {
 	w.find.Placeholder = "Filter"

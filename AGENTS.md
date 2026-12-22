@@ -42,6 +42,7 @@ make clean
 - `internal/secrets`: credential detector for prompts (kinds only, never values); non-loopback backends are skipped on a hit
 - `internal/sanitize`: strips terminal escapes/control chars from delegated output
 - `internal/lintctx`: CLAUDE.md/AGENTS.md size budget check and cross-file duplicate lines
+- `internal/paths`: per-user directory resolution (state dir); shared by `cmd/qm` and `cmd/qm-ui`
 - `internal/version`: ldflags-injected build metadata
 - `.scratch/` (design, build plan, journals) and `.wiki/` (wiki clone) are gitignored
 
