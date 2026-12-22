@@ -44,7 +44,7 @@ func recordChecked(logPath, id, outcome, check, checkBy, dir string) error {
 	if !dlog.HasID(ev, id) {
 		return fmt.Errorf("unknown delegation id %q", id)
 	}
-	e := dlog.Event{ID: id, Outcome: outcome}
+	e := dlog.Event{ID: id, Outcome: outcome, Method: dlog.MethodExplicit}
 	if check != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
