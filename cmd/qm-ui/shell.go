@@ -13,6 +13,7 @@ func (w *window) menus() []ui.Menu {
 	return []ui.Menu{
 		{Label: "&File", Items: []ui.MenuItem{
 			{Label: "&Refresh", Shortcut: "F5", Do: w.reload},
+			{Label: "&Target", Sub: w.targetMenu()},
 			{Separator: true},
 			{Label: "&Quit", Do: w.app.Quit},
 		}},

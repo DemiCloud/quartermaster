@@ -4,9 +4,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/inventory"
+	"github.com/demicloud/quartermaster/internal/target"
 )
 
 func TestItemRows(t *testing.T) {
@@ -72,14 +74,14 @@ func TestSimArgs(t *testing.T) {
 
 func TestSimulate(t *testing.T) {
 	// /bin/echo stands in for qm: it prints the arguments it is given.
-	got, err := simulate("/bin/echo", "Bash", "ls")
+	got, err := simulate("/bin/echo", nil, "Bash", "ls")
 	if err != nil || !strings.Contains(got, "simulate -t Bash -c ls") {
 		t.Fatalf("got %q, %v", got, err)
 	}
-	if _, err := simulate("/bin/echo", " ", "x"); err == nil {
+	if _, err := simulate("/bin/echo", nil, " ", "x"); err == nil {
 		t.Error("empty tool: want error")
 	}
-	if _, err := simulate("/nonexistent/qm", "Bash", "ls"); err == nil {
+	if _, err := simulate("/nonexistent/qm", nil, "Bash", "ls"); err == nil {
 		t.Error("missing binary: want error")
 	}
 }
@@ -166,5 +168,32 @@ func TestReworkRows(t *testing.T) {
 	}
 	if c := got[1].cells(); c[2] != "yes" || c[3] != "same-path" {
 		t.Errorf("cells: %v", c)
+	}
+}
+
+func TestSimulatePrefix(t *testing.T) {
+	// A prefix stands in for `wsl.exe -d <distro> -- qm`: it comes before the qm arguments.
+	got, err := simulate("/bin/echo", []string{"-d", "Ubuntu", "--", "qm"}, "Read", "/etc/hosts")
+	if err != nil || !strings.Contains(got, "-d Ubuntu -- qm policy simulate -t Read -f /etc/hosts") {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestDue(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name   string
+		kind   target.Kind
+		loaded time.Time
+		want   bool
+	}{
+		{"local always", target.Local, now, true},
+		{"wsl fresh", target.WSL, now.Add(-5 * time.Second), false},
+		{"wsl stale", target.WSL, now.Add(-40 * time.Second), true},
+	} {
+		w := &window{tgt: target.Target{Kind: tc.kind}, loaded: tc.loaded}
+		if got := w.due(now); got != tc.want {
+			t.Errorf("%s: due = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
