@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/spf13/pflag"
@@ -20,6 +21,7 @@ import (
 	"github.com/demicloud/quartermaster/internal/hook"
 	"github.com/demicloud/quartermaster/internal/policy"
 	"github.com/demicloud/quartermaster/internal/sanitize"
+	"github.com/demicloud/quartermaster/internal/secrets"
 )
 
 const (
@@ -98,6 +100,10 @@ func (d dispatcher) exec(ctx context.Context, prompt string, o delegateOpts, err
 		byName[b.Name] = b
 	}
 	ev, _ := dlog.ReadAll(d.logPath)
+	found := secrets.Scan(prompt)
+	if len(found) > 0 {
+		fmt.Fprintf(errw, "qm: prompt looks like it contains secrets (%s): only loopback backends will see it\n", strings.Join(found, ", "))
+	}
 	for _, t := range d.pol.Tiers {
 		if o.Tier != "" && t.Name != o.Tier {
 			continue
@@ -111,6 +117,9 @@ func (d dispatcher) exec(ctx context.Context, prompt string, o delegateOpts, err
 				continue
 			case o.Private && b.PublicOnly:
 				d.skip(id, t.Name, b.Name, "public_only")
+				continue
+			case len(found) > 0 && !policy.IsLoopback(b.URL):
+				d.skip(id, t.Name, b.Name, "secret")
 				continue
 			}
 			text, err := d.try(ctx, id, t.Name, b, prompt)
