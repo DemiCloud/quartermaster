@@ -195,6 +195,30 @@ func TestRenderOutcomesSkipsAndNet(t *testing.T) {
 	}
 }
 
+func TestRenderVerified(t *testing.T) {
+	ev := []dlog.Event{
+		{TS: 1, Tier: "local", ID: "r1", Tin: 10, Tout: 5},
+		{TS: 2, Tier: "local", ID: "r2", Tin: 10, Tout: 5},
+		{TS: 3, Tier: "local", ID: "r3", Tin: 10, Tout: 5},
+		{TS: 4, ID: "r1", Outcome: dlog.Accepted, Verified: boolPtr(true)},
+		{TS: 5, ID: "r2", Outcome: dlog.Rejected, Verified: boolPtr(false)},
+		{TS: 6, ID: "r3", Outcome: dlog.Accepted, Verified: boolPtr(true)},
+		{TS: 7, ID: "r3", Outcome: dlog.Reworked}, // last report has no check
+	}
+	var sb strings.Builder
+	Render(&sb, ev, false, Options{Order: []string{"local"}})
+	want := "verified: 2 of 3 rated checked by qm (1 passed, 1 failed)\n"
+	if !strings.Contains(sb.String(), want) {
+		t.Errorf("missing %q in:\n%s", want, sb.String())
+	}
+
+	sb.Reset()
+	Render(&sb, ev[:3], false, Options{Order: []string{"local"}})
+	if strings.Contains(sb.String(), "verified:") {
+		t.Errorf("verified line shown with no checks:\n%s", sb.String())
+	}
+}
+
 func TestRenderClassTable(t *testing.T) {
 	ev := []dlog.Event{
 		{TS: 1, Tier: "local", ID: "r1", Class: "read", Tin: 10, Tout: 5},

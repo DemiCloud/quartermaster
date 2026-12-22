@@ -86,6 +86,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	// reported for its id is the one that counts.
 	answered := make(map[string]string) // id -> tier that answered
 	final := make(map[string]string)    // id -> outcome
+	checked := make(map[string]bool)    // id -> qm-run check passed, from the last outcome
 	runs, escRuns := make(map[string]bool), make(map[string]bool)
 	classOf := make(map[string]string) // id -> caller-declared task class
 	type hookStat struct{ deny, would, bypass, errs int }
@@ -115,6 +116,11 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 		switch {
 		case e.Outcome != "":
 			final[e.ID] = e.Outcome
+			if e.Verified != nil {
+				checked[e.ID] = *e.Verified
+			} else {
+				delete(checked, e.ID) // the last report carries no check
+			}
 			continue
 		case e.ID != "":
 			runs[e.ID] = true
@@ -313,6 +319,20 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 				}
 			}
 			fmt.Fprintf(&b, "outcomes: %d of %d delegations rated (%d%%)\n", rated, len(runs), rated*100/len(runs))
+			pass, fail := 0, 0
+			for id, ok := range checked {
+				if !runs[id] {
+					continue
+				}
+				if ok {
+					pass++
+				} else {
+					fail++
+				}
+			}
+			if pass+fail > 0 {
+				fmt.Fprintf(&b, "verified: %d of %d rated checked by qm (%d passed, %d failed)\n", pass+fail, rated, pass, fail)
+			}
 			if len(classOf) > 0 {
 				type classStat struct{ runs, acc, rew, rej int }
 				classes := make(map[string]*classStat)

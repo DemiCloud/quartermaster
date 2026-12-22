@@ -25,15 +25,15 @@ type Event struct {
 	Secs      float64 `json:"secs,omitempty"`
 	Skipped   string  `json:"skipped,omitempty"` // why a backend was passed over: cooldown, public_only, unsupported, credential
 	Escalated bool    `json:"escalated,omitempty"`
-	ID        string  `json:"id,omitempty"`      // delegation id shared by every event of one run
-	Class     string  `json:"class,omitempty"`   // task class declared by the caller (read, code-small, ...)
-	Outcome   string  `json:"outcome,omitempty"` // accepted, reworked or rejected; reported after the fact
+	ID        string  `json:"id,omitempty"`       // delegation id shared by every event of one run
+	Class     string  `json:"class,omitempty"`    // task class declared by the caller (read, code-small, ...)
+	Outcome   string  `json:"outcome,omitempty"`  // accepted, reworked or rejected; reported after the fact
 	Verified  *bool   `json:"verified,omitempty"` // outcome events: the check command exited 0, as run by qm
 	CheckBy   string  `json:"check_by,omitempty"` // who wrote the check: preexisting, supervisor or worker
-	Hook      string  `json:"hook,omitempty"`    // hook name (pretool-bash, ...); set only on hook events
-	Verdict   string  `json:"verdict,omitempty"` // deny, bypass or error; set only on hook events
-	Rule      string  `json:"rule,omitempty"`    // rule that denied or would have denied; hook events only
-	Err       string  `json:"err,omitempty"`     // short error text for verdict error; never tool input
+	Hook      string  `json:"hook,omitempty"`     // hook name (pretool-bash, ...); set only on hook events
+	Verdict   string  `json:"verdict,omitempty"`  // deny, bypass or error; set only on hook events
+	Rule      string  `json:"rule,omitempty"`     // rule that denied or would have denied; hook events only
+	Err       string  `json:"err,omitempty"`      // short error text for verdict error; never tool input
 }
 
 // Hook verdicts. Plain allows are not logged: they are the overwhelming majority.
