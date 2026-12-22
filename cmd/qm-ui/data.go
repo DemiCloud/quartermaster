@@ -2,7 +2,11 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/inventory"
@@ -74,4 +78,46 @@ func tierRows(ev []dlog.Event) []tierRow {
 // cells formats a tier row for the table.
 func (r tierRow) cells() [6]string {
 	return [6]string{r.Tier, fmt.Sprint(r.Calls), fmt.Sprint(r.Failures), fmt.Sprint(r.Skips), fmt.Sprint(r.Tin), fmt.Sprint(r.Tout)}
+}
+
+// simArgs builds the `qm policy simulate` arguments for a tool call: the
+// argument is a command for Bash and a file path for every other tool.
+func simArgs(tool, arg string) []string {
+	tool, arg = strings.TrimSpace(tool), strings.TrimSpace(arg)
+	args := []string{"policy", "simulate", "-t", tool}
+	switch {
+	case arg == "":
+	case tool == "Bash":
+		args = append(args, "-c", arg)
+	default:
+		args = append(args, "-f", arg)
+	}
+	return args
+}
+
+// qmBinary finds qm next to qm-ui, else on PATH.
+func qmBinary() string {
+	if exe, err := os.Executable(); err == nil {
+		p := filepath.Join(filepath.Dir(exe), "qm")
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return "qm"
+}
+
+// simulate runs the qm binary bin on a tool call and returns its one-line verdict.
+func simulate(bin, tool, arg string) (string, error) {
+	if strings.TrimSpace(tool) == "" {
+		return "", fmt.Errorf("enter a tool name")
+	}
+	out, err := exec.Command(bin, simArgs(tool, arg)...).CombinedOutput()
+	res := strings.TrimSpace(string(out))
+	if err != nil {
+		if res == "" {
+			res = err.Error()
+		}
+		return "", fmt.Errorf("%s", res)
+	}
+	return res, nil
 }

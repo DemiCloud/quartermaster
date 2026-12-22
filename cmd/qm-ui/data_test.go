@@ -2,6 +2,7 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/demicloud/quartermaster/internal/dlog"
@@ -50,5 +51,35 @@ func TestTierRows(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestSimArgs(t *testing.T) {
+	tests := []struct {
+		tool, arg string
+		want      []string
+	}{
+		{"Bash", "ls -la", []string{"policy", "simulate", "-t", "Bash", "-c", "ls -la"}},
+		{" Read ", " /etc/hosts ", []string{"policy", "simulate", "-t", "Read", "-f", "/etc/hosts"}},
+		{"Agent", "", []string{"policy", "simulate", "-t", "Agent"}},
+	}
+	for _, tc := range tests {
+		if got := simArgs(tc.tool, tc.arg); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%q %q: got %v, want %v", tc.tool, tc.arg, got, tc.want)
+		}
+	}
+}
+
+func TestSimulate(t *testing.T) {
+	// /bin/echo stands in for qm: it prints the arguments it is given.
+	got, err := simulate("/bin/echo", "Bash", "ls")
+	if err != nil || !strings.Contains(got, "simulate -t Bash -c ls") {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if _, err := simulate("/bin/echo", " ", "x"); err == nil {
+		t.Error("empty tool: want error")
+	}
+	if _, err := simulate("/nonexistent/qm", "Bash", "ls"); err == nil {
+		t.Error("missing binary: want error")
 	}
 }

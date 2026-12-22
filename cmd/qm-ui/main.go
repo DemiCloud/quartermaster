@@ -29,16 +29,19 @@ var kinds = []struct{ title, kind string }{
 }
 
 type window struct {
-	app    *ui.App
-	tabs   ui.Tabs
-	find   ui.Field
-	bar    ui.StatusBar
-	tables []ui.Table // one per kind, then delegation
-	items  []inventory.Item
-	rows   [][][4]string
-	tiers  []tierRow
-	errMsg string
-	loaded time.Time
+	app             *ui.App
+	tabs            ui.Tabs
+	find            ui.Field
+	bar             ui.StatusBar
+	tables          []ui.Table // one per kind, then delegation
+	items           []inventory.Item
+	rows            [][][4]string
+	tiers           []tierRow
+	simTool, simArg ui.Field
+	simOut          string
+	simFail         bool
+	errMsg          string
+	loaded          time.Time
 }
 
 func claudeDir() string {
@@ -108,7 +111,45 @@ func (w *window) init() {
 		Cell:        func(r, c int) string { return w.tiers[r].cells()[c] },
 		Placeholder: "No delegation events in the last 14 days",
 	}
+	w.tabs.Titles = append(w.tabs.Titles, "Policy")
+	w.simTool.Text = "Bash"
+	w.simTool.Placeholder = "Tool"
+	w.simArg.Placeholder = "Command (Bash) or file path"
+	w.simTool.OnEnter, w.simArg.OnEnter = w.runSim, w.runSim
 	w.reload()
+}
+
+// policyTab is the index of the Policy tab, which has no table.
+func policyTab() int { return len(kinds) + 1 }
+
+// runSim dry-runs the hooks on the typed tool call via `qm policy simulate`.
+func (w *window) runSim() {
+	out, err := simulate(qmBinary(), w.simTool.Text, w.simArg.Text)
+	w.simOut, w.simFail = out, err != nil
+	if err != nil {
+		w.simOut = err.Error()
+	}
+}
+
+// drawPolicy draws the simulate form: tool and argument fields, a Run
+// button and the verdict.
+func (w *window) drawPolicy(c *ui.Canvas, r ui.Rect) {
+	x, y := r.X+c.Cols(8, 1), r.Y+c.Rows(8, 1)
+	rh := c.RowHeight() + c.Rows(8, 0)
+	c.Field(&w.simTool, x, y, min(c.Cols(120, 14), r.W-2*c.Cols(8, 1)))
+	y += rh
+	c.Field(&w.simArg, x, y, r.W-2*c.Cols(8, 1))
+	y += rh
+	c.Button("Simulate", x, y, 0, w.runSim)
+	y += rh
+	col := ui.RGBA{R: 200, G: 200, B: 200, A: 255}
+	if w.simFail {
+		col = ui.RGBA{R: 220, G: 90, B: 90, A: 255}
+	}
+	for _, line := range c.Wrap(w.simOut, r.W-2*c.Cols(8, 1), 13) {
+		c.Text(line, x, y, 13, false, col)
+		y += rh
+	}
 }
 
 // reload rescans the config directory and the delegation log.
@@ -148,6 +189,12 @@ func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
 	parts := ui.Down(r, 0, ui.Flex(1), ui.Fixed(h))
 	body := w.tabs.Draw(c, parts[0])
 
+	if w.tabs.Selected == policyTab() {
+		w.drawPolicy(c, body)
+		w.bar.Sections = []ui.StatusSection{{Text: "qm policy simulate: dry run, nothing is logged"}}
+		w.bar.Draw(c, parts[1])
+		return
+	}
 	rows := ui.Down(body, 0, ui.Fixed(fh), ui.Flex(1))
 	c.Field(&w.find, rows[0].X+c.Cols(8, 1), rows[0].Y+c.Rows(4, 0), min(c.Cols(240, 30), rows[0].W-2*c.Cols(8, 1)))
 	t := &w.tables[w.tabs.Selected]
@@ -163,7 +210,10 @@ func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
 }
 
 func (w *window) Event(e ui.Event) bool {
-	return w.tabs.Event(e) || w.tables[w.tabs.Selected].Event(e)
+	if w.tabs.Event(e) {
+		return true
+	}
+	return w.tabs.Selected < len(w.tables) && w.tables[w.tabs.Selected].Event(e)
 }
 
 const usage = `qm-ui - DemiGlass window onto qm's inventory and delegation log
