@@ -176,17 +176,26 @@ func defaultDispatcher() (dispatcher, error) {
 	}, nil
 }
 
-func runDelegate(args []string, in io.Reader, out, errw io.Writer) int {
+// parseDelegateArgs parses `qm delegate` flags. Input is private unless --public is given.
+func parseDelegateArgs(args []string, errw io.Writer) (delegateOpts, error) {
 	fs := pflag.NewFlagSet("delegate", pflag.ContinueOnError)
 	fs.SetOutput(errw)
 	tier := fs.StringP("tier", "t", "", "only this tier")
-	private := fs.Bool("private", false, "input is private: skip public-only backends")
+	public := fs.Bool("public", false, "input is not private: allow public-only backends")
 	fs.Usage = func() {
 		fmt.Fprintln(errw, "qm delegate - run a prompt (stdin) down the tier ladder")
-		fmt.Fprintln(errw, "usage: qm delegate [-t TIER] [--private]")
+		fmt.Fprintln(errw, "usage: qm delegate [-t TIER] [--public]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
+		return delegateOpts{}, err
+	}
+	return delegateOpts{Tier: *tier, Private: !*public}, nil
+}
+
+func runDelegate(args []string, in io.Reader, out, errw io.Writer) int {
+	opts, err := parseDelegateArgs(args, errw)
+	if err != nil {
 		if err == pflag.ErrHelp {
 			return 0
 		}
@@ -202,7 +211,7 @@ func runDelegate(args []string, in io.Reader, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "qm:", err)
 		return 1
 	}
-	text, id, err := d.exec(context.Background(), string(prompt), delegateOpts{Tier: *tier, Private: *private}, errw)
+	text, id, err := d.exec(context.Background(), string(prompt), opts, errw)
 	if err != nil {
 		fmt.Fprintln(errw, "qm:", err)
 		return exitNoBackend
