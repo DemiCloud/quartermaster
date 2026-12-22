@@ -60,3 +60,7 @@ make clean
 
 Design notes live in the local-only `.scratch/` (design.md, build.md, decisions.md). Anything that
 stabilizes moves to `docs/dev/` and gets a row here.
+
+| Doc | Covers |
+|---|---|
+| `docs/dev/events.md` | delegation log schema: run model, shipped vs planned fields, metrics |
