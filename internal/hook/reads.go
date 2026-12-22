@@ -109,7 +109,11 @@ func ReadsDecide(in Input, c Reads) (d *Decision, bypassed bool) {
 	if acked {
 		return nil, true
 	}
-	return &Decision{Reason: "Ladder checkpoint (" + why + "). " +
+	rule := "checkpoint-read"
+	if in.ToolName != "Read" {
+		rule = "checkpoint-edit"
+	}
+	return &Decision{Rule: rule, Reason: "Ladder checkpoint [" + rule + "] (" + why + "). " +
 		"Write one line per rung (local, free-ask, scout/Haiku, worker/Sonnet) and delegate at the first suitable one; " +
 		"screenshots and code are not exceptions (scout can Read images). " +
 		"If every cheaper rung is truly unsuitable, write real reasons to .scratch/ladder-ack " +

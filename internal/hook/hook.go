@@ -49,7 +49,7 @@ func ParseInput(r io.Reader) (Input, error) {
 }
 
 // Decision is a PreToolUse deny.
-type Decision struct{ Reason string }
+type Decision struct{ Reason, Rule string }
 
 // JSON renders {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":<Reason>}}
 func (d Decision) JSON() []byte {

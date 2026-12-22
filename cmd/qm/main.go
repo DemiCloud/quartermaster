@@ -122,25 +122,25 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 	name := args[0]
 	defer func() {
 		if r := recover(); r != nil {
-			hookEvent(name, dlog.Error, fmt.Sprint("panic: ", r))
+			hookEvent(name, dlog.Error, "", fmt.Sprint("panic: ", r))
 			rc = 0
 		}
 	}()
 	inp, err := hook.ParseInput(in)
 	if err != nil {
-		hookEvent(name, dlog.Error, "parse input: "+err.Error())
+		hookEvent(name, dlog.Error, "", "parse input: "+err.Error())
 		return 0
 	}
 	shadow := loadPolicy().Ladder.Shadow
 	verdict := func(d *hook.Decision, bypassed bool) {
 		switch {
 		case d != nil && shadow:
-			hookEvent(name, dlog.Would, "")
+			hookEvent(name, dlog.Would, d.Rule, "")
 		case d != nil:
-			hookEvent(name, dlog.Deny, "")
+			hookEvent(name, dlog.Deny, d.Rule, "")
 			out.Write(d.JSON())
 		case bypassed:
-			hookEvent(name, dlog.Bypass, "")
+			hookEvent(name, dlog.Bypass, "", "")
 		}
 	}
 	switch name {
@@ -156,7 +156,7 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 		}
 	case "posttool":
 		if err := hook.Record(inp, dlog.DefaultPath()); err != nil {
-			hookEvent(name, dlog.Error, "record: "+err.Error())
+			hookEvent(name, dlog.Error, "", "record: "+err.Error())
 		}
 	}
 	return 0
@@ -165,11 +165,11 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 // hookEvent logs a hook deny or error, best-effort: a failed write is dropped
 // so telemetry can never break a hook. Err is truncated and never carries
 // tool input.
-func hookEvent(name, verdict, msg string) {
+func hookEvent(name, verdict, rule, msg string) {
 	if len(msg) > 200 {
 		msg = msg[:200]
 	}
-	_ = dlog.Append(dlog.DefaultPath(), dlog.Event{Hook: name, Verdict: verdict, Err: msg})
+	_ = dlog.Append(dlog.DefaultPath(), dlog.Event{Hook: name, Verdict: verdict, Rule: rule, Err: msg})
 }
 
 // editRules returns the rule text for the file being edited, once per

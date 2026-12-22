@@ -69,6 +69,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	runs, escRuns := make(map[string]bool), make(map[string]bool)
 	type hookStat struct{ deny, would, bypass, errs int }
 	hooks := make(map[string]*hookStat)
+	rules := make(map[string]int) // deny and would_deny by rule
 	for _, e := range ev {
 		if e.Hook != "" {
 			h := hooks[e.Hook]
@@ -79,8 +80,10 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 			switch e.Verdict {
 			case dlog.Deny:
 				h.deny++
+				rules[e.Rule]++
 			case dlog.Would:
 				h.would++
+				rules[e.Rule]++
 			case dlog.Bypass:
 				h.bypass++
 			case dlog.Error:
@@ -277,6 +280,15 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 		for _, name := range sortedKeys(hooks) {
 			h := hooks[name]
 			fmt.Fprintf(&b, "%-14s%8d%7d%9d%8d\n", name, h.deny, h.would, h.bypass, h.errs)
+		}
+		var rs []string
+		for _, r := range sortedKeys(rules) {
+			if r != "" {
+				rs = append(rs, fmt.Sprintf("%s %d", r, rules[r]))
+			}
+		}
+		if len(rs) > 0 {
+			fmt.Fprintf(&b, "rules: %s\n", strings.Join(rs, ", "))
 		}
 	}
 
