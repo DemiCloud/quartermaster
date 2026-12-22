@@ -3,8 +3,9 @@ module github.com/demicloud/quartermaster
 go 1.26.0
 
 require (
+	github.com/DemiCloud/DemiBase v0.1.0
 	github.com/DemiCloud/DemiGlass v0.4.0
-	github.com/pelletier/go-toml/v2 v2.2.4
+	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/spf13/pflag v1.1.0
 	golang.org/x/term v0.37.0
 )

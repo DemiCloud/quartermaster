@@ -21,6 +21,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	demibase "github.com/DemiCloud/DemiBase"
 )
 
 const fileVersion = 1
@@ -87,31 +89,11 @@ func (s Store) load() (fileData, error) {
 
 // save writes the file atomically with mode 0600, creating the directory 0700.
 func (s Store) save(d fileData) error {
-	dir := filepath.Dir(s.Path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("cred: %w", err)
-	}
 	raw, err := json.MarshalIndent(d, "", "  ")
 	if err != nil {
 		return fmt.Errorf("cred: %w", err)
 	}
-	tmp, err := os.CreateTemp(dir, ".credentials-*")
-	if err != nil {
-		return fmt.Errorf("cred: %w", err)
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return fmt.Errorf("cred: %w", err)
-	}
-	if _, err := tmp.Write(append(raw, '\n')); err != nil {
-		tmp.Close()
-		return fmt.Errorf("cred: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("cred: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), s.Path); err != nil {
+	if err := demibase.WriteFile(s.Path, append(raw, '\n'), 0o600); err != nil {
 		return fmt.Errorf("cred: %w", err)
 	}
 	return nil

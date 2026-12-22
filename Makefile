@@ -16,10 +16,12 @@ RELEASE_LDFLAGS := $(LDFLAGS) -s -w \
 	-X github.com/demicloud/quartermaster/internal/version.BuildDate=$(shell date -u +"%Y-%m-%dT%H:%M:%SZ") \
 	-X github.com/demicloud/quartermaster/internal/version.BuiltBy=$(BUILT_BY)
 
-# Target platforms for `make release`
-PLATFORMS := linux/amd64 linux/arm64 darwin/arm64
+# Shared release, clean and help targets from DemiBase
+CMDS            := $(NAME) $(NAME)-ui
+PLATFORMS       := linux/amd64 linux/arm64 darwin/arm64
+ASSET_VERSION   := _$(VERSION)
 
-.PHONY: build test vet install release clean help
+.PHONY: build test vet install
 
 build: ## Development build → build/qm
 	mkdir -p build
@@ -36,24 +38,5 @@ install: build ## Copy build/qm to $(DESTDIR)$(BINDIR)
 	install -D -m 0755 build/$(NAME) $(DESTDIR)$(BINDIR)/$(NAME)
 	@echo "Binary installed to $(DESTDIR)$(BINDIR)/$(NAME)."
 
-release: clean ## Stripped, trimpath, multi-arch binaries + checksums → dist/
-	mkdir -p dist
-	@set -e; for platform in $(PLATFORMS); do \
-		OS=$$(echo $$platform | cut -d/ -f1); \
-		ARCH=$$(echo $$platform | cut -d/ -f2); \
-		for bin in $(NAME) $(NAME)-ui; do \
-			echo "building $$bin $$OS/$$ARCH"; \
-			GOOS=$$OS GOARCH=$$ARCH CGO_ENABLED=0 go build -trimpath \
-				-ldflags "$(RELEASE_LDFLAGS)" \
-				-o dist/$${bin}_$(VERSION)_$${OS}_$${ARCH} ./cmd/$$bin/; \
-		done; \
-	done
-	@echo "==> Checksums"
-	cd dist && sha256sum * > checksums.txt && cat checksums.txt
-
-clean: ## Remove build/ and dist/
-	rm -rf build dist
-
-help: ## Show this help message
-	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make \033[36m<target>\033[0m\n\nTargets:\n"} \
-	     /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+DEMIBASE := github.com/DemiCloud/DemiBase
+include $(shell go mod download $(DEMIBASE) && go list -m -f '{{.Dir}}' $(DEMIBASE))/mk/release.mk
