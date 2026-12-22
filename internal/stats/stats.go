@@ -92,11 +92,19 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	supOf := make(map[string]string)   // id -> caller-declared supervisor model
 	type hookStat struct{ deny, would, bypass, errs int }
 	hooks := make(map[string]*hookStat)
-	rules := make(map[string]int) // deny and would_deny by rule
-	reworkSignals := 0            // inferred same-path rework; kept out of the hook table
+	rules := make(map[string]int)     // deny and would_deny by rule
+	reworkSignals := 0                // inferred same-path rework; kept out of the hook table
+	reworkAgents := map[string]bool{} // distinct subagent ids behind those signals
+	subRuns := map[string]bool{}      // agent ids of logged claude-sub runs
 	for _, e := range ev {
+		if e.Tier == "claude-sub" && e.AgentID != "" {
+			subRuns[e.AgentID] = true
+		}
 		if e.Hook != "" && e.Verdict == dlog.Rework {
 			reworkSignals++
+			if e.AgentID != "" {
+				reworkAgents[e.AgentID] = true
+			}
 			continue
 		}
 		if e.Hook != "" {
@@ -399,7 +407,13 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	}
 
 	if reworkSignals > 0 {
-		fmt.Fprintf(&b, "\ninferred (weak, unattributed): %d same-path rework signals (main re-edited a subagent's file within 10m)\n", reworkSignals)
+		matched := 0
+		for id := range reworkAgents {
+			if subRuns[id] {
+				matched++
+			}
+		}
+		fmt.Fprintf(&b, "\ninferred (weak): %d same-path rework signals (main re-edited a subagent's file within 10m); %d subagent runs, %d matched to logged runs\n", reworkSignals, len(reworkAgents), matched)
 	}
 
 	if len(opt.Prices) > 0 {

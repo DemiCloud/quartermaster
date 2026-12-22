@@ -17,6 +17,7 @@ type Event struct {
 	CWD       string  `json:"cwd,omitempty"`
 	Model     string  `json:"model,omitempty"`
 	Agent     string  `json:"agent,omitempty"`
+	AgentID   string  `json:"agent_id,omitempty"` // Claude Code's id for one subagent run; on claude-sub rows (async spawns) and rework hook events
 	Cmd       string  `json:"cmd,omitempty"`
 	OK        *bool   `json:"ok,omitempty"` // nil means true
 	Tin       int64   `json:"tin,omitempty"`

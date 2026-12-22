@@ -69,14 +69,15 @@ func Record(in Input, logPath string) error {
 		}
 		ok := true
 		return dlog.Append(logPath, dlog.Event{
-			Tier:  "claude-sub",
-			Model: model,
-			Agent: sub,
-			OK:    &ok,
-			Tin:   tin,
-			Tout:  tout,
-			Total: total,
-			CWD:   base(in.CWD),
+			Tier:    "claude-sub",
+			Model:   model,
+			Agent:   sub,
+			AgentID: asString(tr["agentId"]),
+			OK:      &ok,
+			Tin:     tin,
+			Tout:    tout,
+			Total:   total,
+			CWD:     base(in.CWD),
 		})
 	case "Bash":
 		cmd := ""

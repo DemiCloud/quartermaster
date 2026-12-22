@@ -375,13 +375,15 @@ func TestRenderRuleCounts(t *testing.T) {
 
 func TestRenderReworkSignal(t *testing.T) {
 	ev := []dlog.Event{
-		{TS: 1, Hook: "pretool-file", Verdict: dlog.Rework, Rule: "same-path"},
-		{TS: 2, Hook: "pretool-file", Verdict: dlog.Rework, Rule: "same-path"},
+		{TS: 1, Tier: "claude-sub", AgentID: "a1"},
+		{TS: 2, Hook: "pretool-file", Verdict: dlog.Rework, Rule: "same-path", AgentID: "a1"},
+		{TS: 3, Hook: "pretool-file", Verdict: dlog.Rework, Rule: "same-path", AgentID: "a1"},
+		{TS: 4, Hook: "pretool-file", Verdict: dlog.Rework, Rule: "same-path", AgentID: "gone"},
 	}
 	var b strings.Builder
 	Render(&b, ev, false, testOpts)
 	got := b.String()
-	if !strings.Contains(got, "inferred (weak, unattributed): 2 same-path rework signals") {
+	if !strings.Contains(got, "inferred (weak): 3 same-path rework signals (main re-edited a subagent's file within 10m); 2 subagent runs, 1 matched to logged runs") {
 		t.Fatalf("rework line missing:\n%s", got)
 	}
 	b.Reset()

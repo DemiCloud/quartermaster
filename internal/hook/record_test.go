@@ -48,6 +48,16 @@ func TestRecord(t *testing.T) {
 			want: dlog.Event{Tier: "claude-sub", Model: "researcher", Agent: "researcher", OK: &yes, Tin: 0, Tout: 0, Total: 12, CWD: "c"},
 		},
 		{
+			name: "async launch carries agentId",
+			in: Input{
+				ToolName:     "Agent",
+				ToolInput:    map[string]any{"subagent_type": "scout", "model": "haiku"},
+				ToolResponse: map[string]any{"status": "async_launched", "agentId": "a77ab4a456d2890db"},
+				CWD:          "/a/b/c",
+			},
+			want: dlog.Event{Tier: "claude-sub", Model: "haiku", Agent: "scout", AgentID: "a77ab4a456d2890db", OK: &yes, CWD: "c"},
+		},
+		{
 			name: "agent with no response at all",
 			in: Input{
 				ToolName:  "Agent",
@@ -109,6 +119,9 @@ func TestRecord(t *testing.T) {
 			}
 			if got.Agent != tc.want.Agent {
 				t.Errorf("Agent = %q, want %q", got.Agent, tc.want.Agent)
+			}
+			if got.AgentID != tc.want.AgentID {
+				t.Errorf("AgentID = %q, want %q", got.AgentID, tc.want.AgentID)
 			}
 			if got.Cmd != tc.want.Cmd {
 				t.Errorf("Cmd = %q, want %q", got.Cmd, tc.want.Cmd)
