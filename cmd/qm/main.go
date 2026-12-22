@@ -179,7 +179,11 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 	case "pretool-bash":
 		verdict(hook.BuiltinDecide(inp.Command()))
 	case "pretool-file":
-		verdict(hook.ReadsDecide(inp, hook.Reads{StateDir: filepath.Join(stateDefault(), "ladder-reads")}))
+		d, bypassed := hook.ReadsDecide(inp, hook.Reads{StateDir: filepath.Join(stateDefault(), "ladder-reads")})
+		verdict(d, bypassed)
+		if d == nil && hook.TouchCheck(inp, hook.Touch{StateDir: filepath.Join(stateDefault(), "ladder-touch")}) {
+			hookEvent(name, dlog.Rework, "same-path", "")
+		}
 	case "pretool-edit":
 		t, err := editRules(inp)
 		if err != nil {

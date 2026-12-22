@@ -93,7 +93,12 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	type hookStat struct{ deny, would, bypass, errs int }
 	hooks := make(map[string]*hookStat)
 	rules := make(map[string]int) // deny and would_deny by rule
+	reworkSignals := 0            // inferred same-path rework; kept out of the hook table
 	for _, e := range ev {
+		if e.Hook != "" && e.Verdict == dlog.Rework {
+			reworkSignals++
+			continue
+		}
 		if e.Hook != "" {
 			h := hooks[e.Hook]
 			if h == nil {
@@ -391,6 +396,10 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 		if len(rs) > 0 {
 			fmt.Fprintf(&b, "rules: %s\n", strings.Join(rs, ", "))
 		}
+	}
+
+	if reworkSignals > 0 {
+		fmt.Fprintf(&b, "\ninferred (weak, unattributed): %d same-path rework signals (main re-edited a subagent's file within 10m)\n", reworkSignals)
 	}
 
 	if len(opt.Prices) > 0 {

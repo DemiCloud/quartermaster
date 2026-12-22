@@ -44,6 +44,7 @@ const (
 	Error  = "error"
 	Would  = "would_deny" // shadow mode: the hook would have denied but let the call through
 	Bypass = "bypass"     // allowed only via an escape hatch: builtin-insufficient comment, ladder-ack, skip marker
+	Rework = "rework"     // inferred, weak: the main session re-edited a path a subagent edited minutes before
 )
 
 // Outcomes a caller may report for a delegation.
