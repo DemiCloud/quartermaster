@@ -7,4 +7,4 @@ permissions:
   contents: read
 jobs:
   check:
-    uses: DemiCloud/DemiBase/.github/workflows/go-check.yml@v0.7.0
+    uses: DemiCloud/DemiBase/.github/workflows/go-check.yml@v0.7.1
