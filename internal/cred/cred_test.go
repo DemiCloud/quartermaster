@@ -235,3 +235,18 @@ func TestKeyringUnavailableFallsBackToFile(t *testing.T) {
 		t.Fatalf("Get = %q, %v", v, err)
 	}
 }
+
+func TestLooseMode(t *testing.T) {
+	for _, tc := range []struct {
+		goos string
+		perm os.FileMode
+		want bool
+	}{
+		{"linux", 0o600, false}, {"linux", 0o640, true}, {"linux", 0o604, true},
+		{"windows", 0o666, false}, {"windows", 0o444, false},
+	} {
+		if got := looseMode(tc.goos, tc.perm); got != tc.want {
+			t.Errorf("looseMode(%s, %04o) = %v, want %v", tc.goos, tc.perm, got, tc.want)
+		}
+	}
+}
