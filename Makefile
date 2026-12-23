@@ -21,7 +21,7 @@ CMDS            := $(NAME) $(NAME)-ui
 PLATFORMS       := linux/amd64 linux/arm64 darwin/arm64
 ASSET_VERSION   := _$(VERSION)
 
-.PHONY: build test vet install
+.PHONY: build test vet lint install
 
 build: ## Development build → build/qm
 	mkdir -p build
@@ -33,6 +33,11 @@ test: ## Run the test suite
 
 vet: ## Run go vet static analysis
 	go vet ./...
+
+lint: vet ## gofmt check, windows vet, golangci-lint when installed
+	@out=$$(gofmt -l .); [ -z "$$out" ] || { echo "gofmt:"; echo "$$out"; exit 1; }
+	GOOS=windows go vet ./...
+	@command -v golangci-lint >/dev/null && golangci-lint run ./... || echo "golangci-lint not installed; skipped"
 
 install: build ## Copy build/qm to $(DESTDIR)$(BINDIR)
 	install -D -m 0755 build/$(NAME) $(DESTDIR)$(BINDIR)/$(NAME)
