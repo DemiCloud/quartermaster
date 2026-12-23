@@ -51,6 +51,7 @@ type window struct {
 	loaded          time.Time
 	tgt             target.Target
 	targets         []target.Target // WSL distros; Local is implicit
+	scanning        bool            // a background rescan is running
 	status          string          // transient status-bar text, e.g. connecting
 }
 
@@ -197,32 +198,75 @@ func (w *window) drawPolicy(c *ui.Canvas, r ui.Rect) {
 	}
 }
 
-// reload rescans the config directory and the delegation log.
-func (w *window) reload() {
-	w.errMsg = ""
-	items, err := inventory.Scan(w.tgt.Claude)
+// scanned is one rescan's result, gathered without touching window state.
+type scanned struct {
+	items  []inventory.Item
+	ev     []dlog.Event
+	errMsg string
+}
+
+// scan reads the target's inventory and delegation log. Safe off the UI thread.
+func scan(t target.Target) scanned {
+	var s scanned
+	items, err := inventory.Scan(t.Claude)
 	if err != nil {
-		w.errMsg = err.Error()
+		s.errMsg = err.Error()
 	}
-	w.items = items
+	s.items = items
+	ev, err := dlog.ReadAll(t.Log)
+	if err != nil && s.errMsg == "" {
+		s.errMsg = err.Error()
+	}
+	s.ev = dlog.Since(ev, time.Now().AddDate(0, 0, -14).Unix())
+	return s
+}
+
+// apply publishes a scan into the tables. UI thread only.
+func (w *window) apply(s scanned) {
+	w.errMsg = s.errMsg
+	w.items = s.items
 	for i, k := range kinds {
-		w.rows[i] = itemRows(items, k.kind)
+		w.rows[i] = itemRows(s.items, k.kind)
 		w.tables[i].Refresh()
 	}
-	ev, err := dlog.ReadAll(w.tgt.Log)
-	if err != nil && w.errMsg == "" {
-		w.errMsg = err.Error()
-	}
-	ev = dlog.Since(ev, time.Now().AddDate(0, 0, -14).Unix())
-	w.tiers = tierRows(ev)
-	w.sups = supRows(ev)
-	w.outcomes = outcomeRows(ev)
-	w.reworks = reworkRows(ev)
-	w.coverage = coverage(ev)
+	w.tiers = tierRows(s.ev)
+	w.sups = supRows(s.ev)
+	w.outcomes = outcomeRows(s.ev)
+	w.reworks = reworkRows(s.ev)
+	w.coverage = coverage(s.ev)
 	for i := len(kinds); i < len(w.tables); i++ {
 		w.tables[i].Refresh()
 	}
 	w.loaded = time.Now()
+}
+
+// reload rescans the current target and blocks until done.
+func (w *window) reload() { w.apply(scan(w.tgt)) }
+
+// reloadAsync rescans in the background for WSL targets, whose files sit behind
+// slow UNC reads. One scan runs at a time, and a result for a target that is no
+// longer selected is dropped.
+func (w *window) reloadAsync() {
+	if w.tgt.Kind != target.WSL {
+		w.reload()
+		return
+	}
+	if w.scanning {
+		return
+	}
+	w.scanning = true
+	t := w.tgt
+	go func() {
+		s := scan(t)
+		w.app.Post(func() {
+			w.scanning = false
+			if w.tgt.Name == t.Name {
+				w.apply(s)
+			} else {
+				w.reloadAsync()
+			}
+		})
+	}()
 }
 
 // togglePlugin flips one plugin in settings.json (backed up first), then rescans.
@@ -279,7 +323,7 @@ func (w *window) Event(e ui.Event) bool {
 		return true
 	}
 	if e.Kind == ui.EventKey && e.Key == ui.KeyF5 {
-		w.reload()
+		w.reloadAsync()
 		return true
 	}
 	if w.tabs.Event(e) {
@@ -327,7 +371,7 @@ func main() {
 	})
 	stop := w.app.Every(5*time.Second, func() {
 		if w.due(time.Now()) {
-			w.reload()
+			w.reloadAsync()
 		}
 	})
 	defer stop()

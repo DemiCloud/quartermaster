@@ -93,7 +93,7 @@ func (w *window) selectTarget(t target.Target) {
 func (w *window) setTarget(t target.Target) {
 	w.tgt = t
 	savePrefs(prefs{Target: t.Name})
-	w.reload()
+	w.reloadAsync()
 }
 
 // targetMenu is the File > Target submenu: Local first, then one radio item per distro.
