@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -131,7 +132,7 @@ func (s Store) load() (fileData, error) {
 	if err != nil {
 		return d, fmt.Errorf("cred: %w", err)
 	}
-	if info.Mode().Perm()&0o077 != 0 {
+	if looseMode(runtime.GOOS, info.Mode().Perm()) {
 		return d, fmt.Errorf("cred: %s has mode %04o; run chmod 600 on it", s.Path, info.Mode().Perm())
 	}
 	raw, err := os.ReadFile(s.Path)
@@ -148,6 +149,12 @@ func (s Store) load() (fileData, error) {
 		d.Secrets = map[string]string{}
 	}
 	return d, nil
+}
+
+// looseMode reports whether perm lets group or others read the file. Windows
+// has no Unix modes (Go reports 0666 or 0444), so it never refuses there.
+func looseMode(goos string, perm os.FileMode) bool {
+	return goos != "windows" && perm&0o077 != 0
 }
 
 // save writes the file atomically with mode 0600, creating the directory 0700.
