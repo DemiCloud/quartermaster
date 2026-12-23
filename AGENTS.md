@@ -15,6 +15,7 @@ make build     # -> build/qm
 make test && make vet
 make install   # copy build/qm to $(BINDIR), default ~/.local/bin
 make release   # multi-platform binaries + checksums.txt -> dist/
+make release-windows  # release plus qm-ui.exe (windowsgui); use this for tagged releases
 make clean
 ```
 
