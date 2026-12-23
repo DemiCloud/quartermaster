@@ -187,7 +187,7 @@ func defaultDispatcher() (dispatcher, error) {
 	}
 	return dispatcher{
 		pol:       p,
-		store:     cred.Store{Path: cred.DefaultPath()},
+		store:     cred.Store{Path: cred.DefaultPath(), Keyring: true},
 		logPath:   dlog.DefaultPath(),
 		markerDir: hook.DefaultMarkerDir(),
 		now:       time.Now,

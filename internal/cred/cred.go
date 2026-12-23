@@ -2,7 +2,8 @@
 //
 // A credential is referenced from ladder.toml, never embedded:
 //
-//	store:NAME   a secret in qm's own file (mode 0600)
+//	store:NAME   a secret in the OS keyring (DPAPI, Secret Service) when the
+//	             store has one, else in qm's own file (mode 0600)
 //	env:NAME     an environment variable
 //	cmd:COMMAND  stdout of a command (run without a shell)
 //
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	demibase "github.com/DemiCloud/DemiBase"
+	"github.com/DemiCloud/DemiBase/secret"
 )
 
 const fileVersion = 1
@@ -30,9 +32,70 @@ const fileVersion = 1
 // cmdTimeout bounds a cmd: reference.
 const cmdTimeout = 15 * time.Second
 
-// Store is the on-disk secret store: a JSON file readable only by its owner.
+// ringOpenTimeout bounds waiting for the OS keyring; hooks and delegation must not stall on a headless host.
+const ringOpenTimeout = 2 * time.Second
+
+// namesKey holds the index of keyring secrets, which cannot be listed. Names
+// may not contain ':', so it cannot collide with one.
+const namesKey = "qm:names"
+
+// ring is the keyring surface Store needs; DemiBase's secret.Store satisfies it.
+type ring interface {
+	Get(key string) ([]byte, bool, error)
+	Set(key string, value []byte) error
+	Delete(key string) error
+}
+
+// Store is the secret store. With Keyring set, secrets live in an encrypted
+// file under a key the OS holds, and the 0600 JSON file at Path is the
+// fallback where no keyring is usable and the home of older secrets.
 type Store struct {
-	Path string
+	Path    string
+	Keyring bool
+	open    func(ctx context.Context) (ring, error) // test seam; nil means DemiBase secret
+}
+
+// ringPath is the encrypted file, beside Path.
+func (s Store) ringPath() string {
+	return filepath.Join(filepath.Dir(s.Path), "credentials.enc")
+}
+
+// ring returns the keyring, or nil when the store has none or none is usable.
+func (s Store) ring() ring {
+	if !s.Keyring {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), ringOpenTimeout)
+	defer cancel()
+	open := s.open
+	if open == nil {
+		open = func(ctx context.Context) (ring, error) {
+			return secret.Open(ctx, "quartermaster", s.ringPath())
+		}
+	}
+	r, err := open(ctx)
+	if err != nil {
+		return nil
+	}
+	return r
+}
+
+func ringNames(r ring) ([]string, error) {
+	raw, ok, err := r.Get(namesKey)
+	if err != nil || !ok {
+		return nil, err
+	}
+	var names []string
+	if err := json.Unmarshal(raw, &names); err != nil {
+		return nil, errors.New("cred: keyring index is damaged")
+	}
+	return names, nil
+}
+
+func putRingNames(r ring, names []string) error {
+	sort.Strings(names)
+	raw, _ := json.Marshal(names)
+	return r.Set(namesKey, raw)
 }
 
 type fileData struct {
@@ -101,22 +164,66 @@ func (s Store) save(d fileData) error {
 
 // Set stores value under name, replacing any existing secret.
 func (s Store) Set(name, value string) error {
+	_, err := s.SetWhere(name, value)
+	return err
+}
+
+// SetWhere is Set that also says where the secret went: "keyring" or "file".
+func (s Store) SetWhere(name, value string) (string, error) {
 	if name == "" || strings.ContainsAny(name, " \t\n:") {
-		return fmt.Errorf("cred: invalid name %q", name)
+		return "", fmt.Errorf("cred: invalid name %q", name)
 	}
 	if value == "" {
-		return errors.New("cred: empty secret")
+		return "", errors.New("cred: empty secret")
+	}
+	if r := s.ring(); r != nil {
+		names, err := ringNames(r)
+		if err != nil {
+			return "", fmt.Errorf("cred: keyring: %w", err)
+		}
+		if err := r.Set(name, []byte(value)); err != nil {
+			return "", fmt.Errorf("cred: keyring: %w", err)
+		}
+		if !contains(names, name) {
+			if err := putRingNames(r, append(names, name)); err != nil {
+				return "", fmt.Errorf("cred: keyring: %w", err)
+			}
+		}
+		// The keyring now holds it: drop any older plaintext copy.
+		if d, err := s.load(); err == nil {
+			if _, ok := d.Secrets[name]; ok {
+				delete(d.Secrets, name)
+				if err := s.save(d); err != nil {
+					return "", err
+				}
+			}
+		}
+		return "keyring", nil
 	}
 	d, err := s.load()
 	if err != nil {
-		return err
+		return "", err
 	}
 	d.Secrets[name] = value
-	return s.save(d)
+	return "file", s.save(d)
+}
+
+func contains(l []string, v string) bool {
+	for _, x := range l {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 // Get returns the secret stored under name.
 func (s Store) Get(name string) (string, error) {
+	if r := s.ring(); r != nil {
+		if v, ok, err := r.Get(name); err == nil && ok {
+			return string(v), nil
+		}
+	}
 	d, err := s.load()
 	if err != nil {
 		return "", err
@@ -130,12 +237,34 @@ func (s Store) Get(name string) (string, error) {
 
 // Delete removes name. It reports whether the name existed.
 func (s Store) Delete(name string) (bool, error) {
+	found := false
+	if r := s.ring(); r != nil {
+		names, err := ringNames(r)
+		if err != nil {
+			return false, fmt.Errorf("cred: keyring: %w", err)
+		}
+		if contains(names, name) {
+			found = true
+			if err := r.Delete(name); err != nil {
+				return false, fmt.Errorf("cred: keyring: %w", err)
+			}
+			rest := make([]string, 0, len(names))
+			for _, n := range names {
+				if n != name {
+					rest = append(rest, n)
+				}
+			}
+			if err := putRingNames(r, rest); err != nil {
+				return false, fmt.Errorf("cred: keyring: %w", err)
+			}
+		}
+	}
 	d, err := s.load()
 	if err != nil {
-		return false, err
+		return found, err
 	}
 	if _, ok := d.Secrets[name]; !ok {
-		return false, nil
+		return found, nil
 	}
 	delete(d.Secrets, name)
 	return true, s.save(d)
@@ -150,6 +279,17 @@ func (s Store) Names() ([]string, error) {
 	out := make([]string, 0, len(d.Secrets))
 	for n := range d.Secrets {
 		out = append(out, n)
+	}
+	if r := s.ring(); r != nil {
+		rn, err := ringNames(r)
+		if err != nil {
+			return nil, fmt.Errorf("cred: keyring: %w", err)
+		}
+		for _, n := range rn {
+			if !contains(out, n) {
+				out = append(out, n)
+			}
+		}
 	}
 	sort.Strings(out)
 	return out, nil
