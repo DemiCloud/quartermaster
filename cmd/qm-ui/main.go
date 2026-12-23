@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	demibase "github.com/DemiCloud/DemiBase"
 	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/install"
@@ -294,6 +295,12 @@ usage: qm-ui [--help] [--version]
 `
 
 func main() {
+	demibase.AttachConsole()
+	if d, err := demibase.Find("qm-ui"); err == nil && d.Logs != "" {
+		if stop, err := demibase.CaptureCrashes(filepath.Join(d.Logs, "crash.log")); err == nil {
+			defer stop()
+		}
+	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "-h", "--help":

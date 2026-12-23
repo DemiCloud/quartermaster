@@ -43,5 +43,14 @@ install: build ## Copy build/qm to $(DESTDIR)$(BINDIR)
 	install -D -m 0755 build/$(NAME) $(DESTDIR)$(BINDIR)/$(NAME)
 	@echo "Binary installed to $(DESTDIR)$(BINDIR)/$(NAME)."
 
+# Windows ships only the GUI (native qm on Windows is later); windowsgui hides the console,
+# so qm-ui calls AttachConsole for --help/--version.
+.PHONY: release-windows
+release-windows: release ## release plus qm-ui.exe (windowsgui), SBOM and refreshed checksums
+	out=dist/$(NAME)-ui$(ASSET_VERSION)_windows_amd64; \
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$(RELEASE_LDFLAGS) -H=windowsgui" -o $$out.exe ./cmd/$(NAME)-ui && \
+	go run $(CYCLONEDX) bin -json -licenses -noserial -version "$(VERSION)" -output $$out.cdx.json $$out.exe
+	cd dist && rm -f checksums.txt && sha256sum * > checksums.txt
+
 DEMIBASE := github.com/DemiCloud/DemiBase
 include $(shell go mod download $(DEMIBASE) && go list -m -f '{{.Dir}}' $(DEMIBASE))/mk/release.mk
