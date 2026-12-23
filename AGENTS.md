@@ -50,7 +50,7 @@ make clean
 
 - `internal/*` packages never import each other, except the leaf data package `internal/dlog` (event types), which any package may import; only `cmd/*` wires the rest.
 - Hooks fail open: any internal error exits 0 with no output. A qm bug must never block a session.
-- Hooks never write inside the user's repo; state lives in XDG dirs.
+- Hooks never write inside the user's repo; state lives in XDG dirs. Sole exception: `go-fmt` runs gofmt on the one `.go` file just edited.
 - Help output is man-page brief: one-line description, usage line, one-line flags. No prose or examples.
 - New flag: update the `FlagSet` and its usage text together.
 - Version vars are set only via `-ldflags`; `version.Print()` is the only reader.
