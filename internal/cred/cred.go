@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -125,15 +124,10 @@ func DefaultPath() string {
 // group or others is refused.
 func (s Store) load() (fileData, error) {
 	d := fileData{Version: fileVersion, Secrets: map[string]string{}}
-	info, err := os.Stat(s.Path)
-	if errors.Is(err, os.ErrNotExist) {
+	if err := demibase.CheckPrivate(s.Path); errors.Is(err, os.ErrNotExist) {
 		return d, nil
-	}
-	if err != nil {
-		return d, fmt.Errorf("cred: %w", err)
-	}
-	if looseMode(runtime.GOOS, info.Mode().Perm()) {
-		return d, fmt.Errorf("cred: %s has mode %04o; run chmod 600 on it", s.Path, info.Mode().Perm())
+	} else if err != nil {
+		return d, fmt.Errorf("cred: %s is not private: %w", s.Path, err)
 	}
 	raw, err := os.ReadFile(s.Path)
 	if err != nil {
@@ -149,12 +143,6 @@ func (s Store) load() (fileData, error) {
 		d.Secrets = map[string]string{}
 	}
 	return d, nil
-}
-
-// looseMode reports whether perm lets group or others read the file. Windows
-// has no Unix modes (Go reports 0666 or 0444), so it never refuses there.
-func looseMode(goos string, perm os.FileMode) bool {
-	return goos != "windows" && perm&0o077 != 0
 }
 
 // save writes the file atomically with mode 0600, creating the directory 0700.

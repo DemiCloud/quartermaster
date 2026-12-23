@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -236,17 +237,24 @@ func TestKeyringUnavailableFallsBackToFile(t *testing.T) {
 	}
 }
 
-func TestLooseMode(t *testing.T) {
+func TestLoadRefusesSharedFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("modes are Unix only; Windows checks the DACL")
+	}
 	for _, tc := range []struct {
-		goos string
 		perm os.FileMode
 		want bool
-	}{
-		{"linux", 0o600, false}, {"linux", 0o640, true}, {"linux", 0o604, true},
-		{"windows", 0o666, false}, {"windows", 0o444, false},
-	} {
-		if got := looseMode(tc.goos, tc.perm); got != tc.want {
-			t.Errorf("looseMode(%s, %04o) = %v, want %v", tc.goos, tc.perm, got, tc.want)
+	}{{0o600, false}, {0o640, true}, {0o604, true}} {
+		p := filepath.Join(t.TempDir(), "credentials.json")
+		if err := os.WriteFile(p, []byte(`{"version":1,"secrets":{}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, tc.perm); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Store{Path: p}.load()
+		if (err != nil) != tc.want {
+			t.Errorf("mode %04o: load error = %v, want error %v", tc.perm, err, tc.want)
 		}
 	}
 }
