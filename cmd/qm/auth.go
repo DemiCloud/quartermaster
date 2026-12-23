@@ -23,7 +23,7 @@ usage: qm auth set NAME | list | rm NAME | test BACKEND
 // runAuth never prints a secret value. set reads the value from a no-echo
 // prompt on a terminal, otherwise from the first line of stdin.
 func runAuth(args []string, in io.Reader, out, errw io.Writer) int {
-	store := cred.Store{Path: cred.DefaultPath()}
+	store := cred.Store{Path: cred.DefaultPath(), Keyring: true}
 	if len(args) == 0 {
 		fmt.Fprint(errw, authUsage)
 		return 2
@@ -35,11 +35,12 @@ func runAuth(args []string, in io.Reader, out, errw io.Writer) int {
 			fmt.Fprintln(errw, "qm:", err)
 			return 1
 		}
-		if err := store.Set(args[1], v); err != nil {
+		where, err := store.SetWhere(args[1], v)
+		if err != nil {
 			fmt.Fprintln(errw, "qm:", err)
 			return 1
 		}
-		fmt.Fprintf(out, "stored %s\n", args[1])
+		fmt.Fprintf(out, "stored %s in %s\n", args[1], where)
 		return 0
 	case args[0] == "rm" && len(args) == 2:
 		ok, err := store.Delete(args[1])
