@@ -32,6 +32,8 @@ commands:
   hook autonomous-start  UserPromptSubmit arm/disarm autonomous mode (stdin JSON)
   hook autonomous-stop   Stop: keep working while autonomous mode is armed (stdin JSON)
   hook checkpoint-stop   Stop: write a handoff at large context (stdin JSON)
+  hook go-fmt            PostToolUse: gofmt the edited .go file (stdin JSON)
+  hook go-check          Stop: vet, lint, test changed Go packages (stdin JSON)
   hook session-handoff   SessionStart: inject .scratch/HANDOFF.md (stdin JSON)
   rules list|add|edit  manage per-language rules
   lint context         check CLAUDE.md/AGENTS.md size and duplicate lines
@@ -199,6 +201,10 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 		out.Write(hook.CheckpointStop(inp, sessionConfig()))
 	case "session-handoff":
 		out.Write(hook.HandoffStart(inp, sessionConfig()))
+	case "go-fmt":
+		hook.GoFmt(inp)
+	case "go-check":
+		out.Write(hook.GoCheckStop(inp, hook.GoCheck{StateDir: stateDefault()}))
 	case "posttool":
 		if err := hook.Record(inp, dlog.DefaultPath()); err != nil {
 			hookEvent(name, dlog.Error, "", "record: "+err.Error())
