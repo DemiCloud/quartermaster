@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,9 @@ func runQM(t *testing.T, stdin string, args ...string) (int, string, string) {
 }
 
 func TestAuthSetListRm(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths and file modes")
+	}
 	dir := t.TempDir()
 	t.Setenv("QM_CREDENTIALS", filepath.Join(dir, "c.json"))
 	t.Setenv("QM_POLICY", filepath.Join(dir, "none.toml"))

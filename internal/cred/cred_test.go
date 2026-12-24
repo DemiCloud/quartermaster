@@ -45,6 +45,9 @@ func TestSetGetDeleteNames(t *testing.T) {
 }
 
 func TestFileModes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths and file modes")
+	}
 	s := newStore(t)
 	if err := s.Set("k", "v"); err != nil {
 		t.Fatal(err)
@@ -60,6 +63,9 @@ func TestFileModes(t *testing.T) {
 }
 
 func TestLooseModeRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths and file modes")
+	}
 	s := newStore(t)
 	if err := s.Set("k", "supersecret"); err != nil {
 		t.Fatal(err)
@@ -152,6 +158,9 @@ func TestRedact(t *testing.T) {
 }
 
 func TestDefaultPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths and file modes")
+	}
 	t.Setenv("QM_CREDENTIALS", "/x/c.json")
 	if DefaultPath() != "/x/c.json" {
 		t.Error("QM_CREDENTIALS ignored")

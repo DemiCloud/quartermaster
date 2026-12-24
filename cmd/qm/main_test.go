@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -276,9 +277,9 @@ func TestPolicySimulate(t *testing.T) {
 		{"raw grep denied", []string{"policy", "simulate", "-t", "Bash", "-c", "grep foo bar.txt"}, "", "deny pretool-bash"},
 		{"plain command allowed", []string{"policy", "simulate", "-t", "Bash", "-c", "ls"}, "", "allow pretool-bash"},
 		{"payload on stdin", []string{"policy", "simulate"}, `{"tool_name":"Bash","tool_input":{"command":"ls"}}`, "allow pretool-bash"},
-		{"long write denied", []string{"policy", "simulate"}, `{"tool_name":"Write","cwd":"` + t.TempDir() + `","tool_input":{"file_path":"/x/a.go","content":"` + strings.Repeat("l\\n", 30) + `"}}`, "deny pretool-file"},
-		{"short write allowed", []string{"policy", "simulate"}, `{"tool_name":"Write","cwd":"` + t.TempDir() + `","tool_input":{"file_path":"/x/a.go","content":"a\\nb"}}`, "allow pretool-file"},
-		{"scratch write exempt", []string{"policy", "simulate"}, `{"tool_name":"Write","cwd":"` + t.TempDir() + `","tool_input":{"file_path":"/x/.scratch/a.md","content":"` + strings.Repeat("l\\n", 30) + `"}}`, "allow pretool-file"},
+		{"long write denied", []string{"policy", "simulate"}, `{"tool_name":"Write","cwd":` + jsonStr(t.TempDir()) + `,"tool_input":{"file_path":"/x/a.go","content":"` + strings.Repeat("l\\n", 30) + `"}}`, "deny pretool-file"},
+		{"short write allowed", []string{"policy", "simulate"}, `{"tool_name":"Write","cwd":` + jsonStr(t.TempDir()) + `,"tool_input":{"file_path":"/x/a.go","content":"a\\nb"}}`, "allow pretool-file"},
+		{"scratch write exempt", []string{"policy", "simulate"}, `{"tool_name":"Write","cwd":` + jsonStr(t.TempDir()) + `,"tool_input":{"file_path":"/x/.scratch/a.md","content":"` + strings.Repeat("l\\n", 30) + `"}}`, "allow pretool-file"},
 	}
 	for _, c := range cases {
 		var out, errw bytes.Buffer
@@ -290,4 +291,10 @@ func TestPolicySimulate(t *testing.T) {
 	if _, err := os.Stat(os.Getenv("QM_LOG")); err == nil {
 		t.Error("simulate wrote the delegation log")
 	}
+}
+
+// jsonStr quotes s as a JSON string; Windows paths hold backslashes.
+func jsonStr(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }

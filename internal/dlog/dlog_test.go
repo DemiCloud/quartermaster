@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -42,6 +43,9 @@ func TestFailed(t *testing.T) {
 }
 
 func TestAppendPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths and file modes")
+	}
 	root := t.TempDir()
 	path := filepath.Join(root, "new", "log.jsonl")
 	if err := Append(path, Event{Tier: "t"}); err != nil {
@@ -68,6 +72,9 @@ func TestAppendPermissions(t *testing.T) {
 }
 
 func TestDefaultPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths and file modes")
+	}
 	t.Run("QM_LOG set", func(t *testing.T) {
 		t.Setenv("QM_LOG", "/tmp/qm/log.jsonl")
 		if got := DefaultPath(); got != "/tmp/qm/log.jsonl" {
