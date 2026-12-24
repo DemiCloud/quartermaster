@@ -498,3 +498,13 @@ backends = ["claude-haiku"]
 		}
 	}
 }
+
+func TestLoadToleratesBOM(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ladder.toml")
+	if err := os.WriteFile(path, []byte("\ufeff[ladder]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err != nil {
+		t.Fatalf("BOM file: %v", err)
+	}
+}

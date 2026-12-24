@@ -126,30 +126,22 @@ func Default() Policy {
 	}
 }
 
-// Parse decodes a TOML policy from r. It starts from Default(): omitted keys
-// keep their defaults, but a file that sets [[backend]] or [[tier]] replaces
-// the default backends or tiers. Unknown keys are an error. The result is
-// validated.
-func Parse(r io.Reader) (Policy, error) {
+// ladderFile is the on-disk shape. A nil Backends or Tiers means the key was
+// omitted, so the default is kept.
+type ladderFile struct {
+	Ladder     Ladder     `toml:"ladder"`
+	Backends   *[]Backend `toml:"backend"`
+	Tiers      *[]Tier    `toml:"tier"`
+	Escalation Escalation `toml:"escalation"`
+}
+
+func newLadderFile() (Policy, ladderFile) {
 	p := Default()
+	return p, ladderFile{Ladder: p.Ladder, Escalation: p.Escalation}
+}
 
-	// Decode into a helper so we can tell whether [[backend]] and [[tier]]
-	// were present: a nil pointer means the key was omitted.
-	aux := struct {
-		Ladder     Ladder     `toml:"ladder"`
-		Backends   *[]Backend `toml:"backend"`
-		Tiers      *[]Tier    `toml:"tier"`
-		Escalation Escalation `toml:"escalation"`
-	}{
-		Ladder:     p.Ladder,
-		Escalation: p.Escalation,
-	}
-
-	dec := toml.NewDecoder(r)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&aux); err != nil {
-		return Policy{}, err
-	}
+// finish merges a decoded file over the defaults and validates the result.
+func (aux ladderFile) finish(p Policy) (Policy, error) {
 	if aux.Backends != nil {
 		p.Backends = *aux.Backends
 	}
@@ -158,30 +150,35 @@ func Parse(r io.Reader) (Policy, error) {
 	}
 	p.Ladder = aux.Ladder
 	p.Escalation = aux.Escalation
-
 	if err := p.Validate(); err != nil {
 		return Policy{}, err
 	}
 	return p, nil
 }
 
-// Load reads the policy at path. A missing file yields Default(), nil;
-// other errors are returned wrapped with the path.
-func Load(path string) (Policy, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return Default(), nil
-		}
-		return Policy{}, fmt.Errorf("policy: open %s: %w", path, err)
+// Parse decodes a TOML policy from r. It starts from Default(): omitted keys
+// keep their defaults, but a file that sets [[backend]] or [[tier]] replaces
+// the default backends or tiers. Unknown keys are an error. The result is
+// validated.
+func Parse(r io.Reader) (Policy, error) {
+	p, aux := newLadderFile()
+	dec := toml.NewDecoder(r)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&aux); err != nil {
+		return Policy{}, err
 	}
-	defer f.Close()
+	return aux.finish(p)
+}
 
-	p, err := Parse(f)
-	if err != nil {
-		return Policy{}, fmt.Errorf("policy: %s: %w", path, err)
+// Load reads the policy at path (a UTF-8 BOM is tolerated, as Windows editors
+// add one). A missing file yields Default(), nil; other errors are returned
+// wrapped with the path.
+func Load(path string) (Policy, error) {
+	p, aux := newLadderFile()
+	if err := demibase.LoadTOMLStrict(path, &aux); err != nil {
+		return Policy{}, fmt.Errorf("policy: %w", err)
 	}
-	return p, nil
+	return aux.finish(p)
 }
 
 // DefaultPath returns $QM_POLICY if set, else $XDG_CONFIG_HOME/quartermaster/ladder.toml,

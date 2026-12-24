@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/DemiCloud/DemiBase/httpclient"
 )
 
 // Spec describes one call target. Key is an already-resolved secret (may be
@@ -89,7 +91,7 @@ func (c Client) Chat(ctx context.Context, s Spec, prompt string) (Result, error)
 	}
 	hc := c.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 5 * time.Minute}
+		hc = httpclient.New(5 * time.Minute)
 	}
 	start := time.Now()
 	resp, err := hc.Do(req)

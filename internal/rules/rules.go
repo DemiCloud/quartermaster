@@ -5,7 +5,6 @@
 package rules
 
 import (
-	"errors"
 	"fmt"
 	demibase "github.com/DemiCloud/DemiBase"
 	"os"
@@ -45,14 +44,7 @@ func Dir() string {
 // Load reads dir/rules.toml. A missing file is an empty config.
 func Load(dir string) (Config, error) {
 	var c Config
-	b, err := os.ReadFile(filepath.Join(dir, "rules.toml"))
-	if errors.Is(err, os.ErrNotExist) {
-		return c, nil
-	}
-	if err != nil {
-		return c, err
-	}
-	if err := toml.Unmarshal(b, &c); err != nil {
+	if err := demibase.LoadTOML(filepath.Join(dir, "rules.toml"), &c); err != nil {
 		return c, fmt.Errorf("rules: %w", err)
 	}
 	return c, nil
