@@ -2,8 +2,10 @@ package hook
 
 import (
 	"fmt"
+	demibase "github.com/DemiCloud/DemiBase"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -51,6 +53,11 @@ func (m Markers) exempt(agent string) bool {
 
 // DefaultMarkerDir returns the default marker directory, ~/.cache/ladder.
 func DefaultMarkerDir() string {
+	if runtime.GOOS == "windows" {
+		if d, err := demibase.Find("quartermaster"); err == nil && d.Cache != "" {
+			return filepath.Join(d.Cache, "ladder")
+		}
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return filepath.Join(".cache", "ladder")

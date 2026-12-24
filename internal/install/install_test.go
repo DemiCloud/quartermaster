@@ -265,3 +265,21 @@ func TestRealSettingsCopy(t *testing.T) {
 		t.Fatal("real settings copy not byte-identical after round trip")
 	}
 }
+
+func TestInstallWindowsPaths(t *testing.T) {
+	settings, state := setup(t, sample)
+	win := []Op{{Event: "PreToolUse", Matcher: "Bash", Command: `"C:\Users\Alice\bin\qm.exe" hook pretool-bash`}}
+	if _, err := Install(settings, state, win, t0, false); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, settings)
+	if !strings.Contains(got, `\"C:\\Users\\Alice\\bin\\qm.exe\" hook pretool-bash`) {
+		t.Fatalf("command not JSON-escaped:\n%s", got)
+	}
+	if _, err := Uninstall(settings, state, false); err != nil {
+		t.Fatal(err)
+	}
+	if after := read(t, settings); after != sample {
+		t.Fatalf("round trip not byte-identical:\n%s", after)
+	}
+}

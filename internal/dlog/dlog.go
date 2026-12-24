@@ -4,8 +4,10 @@ package dlog
 
 import (
 	"encoding/json"
+	demibase "github.com/DemiCloud/DemiBase"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -112,6 +114,11 @@ func (e Event) Failed() bool { return e.OK != nil && !*e.OK }
 func DefaultPath() string {
 	if p := os.Getenv("QM_LOG"); p != "" {
 		return p
+	}
+	if runtime.GOOS == "windows" {
+		if d, err := demibase.Find("quartermaster"); err == nil && d.Data != "" {
+			return filepath.Join(d.Data, "delegation", "log.jsonl")
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {

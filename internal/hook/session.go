@@ -13,7 +13,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -122,7 +121,7 @@ func AutonomousStop(in Input, s Session) []byte {
 		if err != nil || pid <= 0 {
 			continue
 		}
-		if p, err := os.FindProcess(pid); err == nil && p.Signal(syscall.Signal(0)) == nil {
+		if pidAlive(pid) {
 			return nil
 		}
 	}

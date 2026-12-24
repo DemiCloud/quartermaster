@@ -5,9 +5,11 @@ package policy
 import (
 	"errors"
 	"fmt"
+	demibase "github.com/DemiCloud/DemiBase"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -187,6 +189,11 @@ func Load(path string) (Policy, error) {
 func DefaultPath() string {
 	if v := os.Getenv("QM_POLICY"); v != "" {
 		return v
+	}
+	if runtime.GOOS == "windows" {
+		if d, err := demibase.Find("quartermaster"); err == nil && d.Config != "" {
+			return filepath.Join(d.Config, "ladder.toml")
+		}
 	}
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
 		return filepath.Join(xdg, "quartermaster", "ladder.toml")
