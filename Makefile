@@ -19,10 +19,10 @@ RELEASE_LDFLAGS := $(LDFLAGS) -s -w \
 # Shared release, clean and help targets from DemiBase
 CMDS            := $(NAME) $(NAME)-ui
 PLATFORMS       := linux/amd64 linux/arm64 darwin/arm64 windows/amd64
-# Windows ships only the GUI (native qm on Windows is later); windowsgui hides the console,
-# so qm-ui calls AttachConsole for --help/--version.
-CMDS_windows    := $(NAME)-ui
-WINDOWS_LDFLAGS := -H=windowsgui
+# Windows ships qm (console) and qm-ui (windowsgui hides the console; it calls AttachConsole
+# for --help/--version).
+CMDS_windows    := $(NAME) $(NAME)-ui
+WINDOWS_LDFLAGS_$(NAME)-ui := -H=windowsgui
 ASSET_VERSION   := _$(VERSION)
 
 .PHONY: build test vet lint install
