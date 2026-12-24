@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -202,5 +203,16 @@ func TestDue(t *testing.T) {
 		if got := w.due(now); got != tc.want {
 			t.Errorf("%s: due = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestHookArgs(t *testing.T) {
+	tg := target.Target{Claude: filepath.Join("c", ".claude"), State: "st"}
+	want := []string{"install", "--settings", filepath.Join("c", ".claude", "settings.json"), "--state", "st", "-n"}
+	if got := hookArgs("install", tg, true); !reflect.DeepEqual(got, want) {
+		t.Errorf("dry: got %v, want %v", got, want)
+	}
+	if got := hookArgs("uninstall", tg, false); len(got) != 5 || got[0] != "uninstall" {
+		t.Errorf("live: got %v", got)
 	}
 }

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 
 	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/demicloud/quartermaster/internal/inventory"
+	"github.com/demicloud/quartermaster/internal/target"
 	"github.com/demicloud/quartermaster/internal/version"
 )
 
@@ -14,6 +16,8 @@ func (w *window) menus() []ui.Menu {
 		{Label: "&File", Items: []ui.MenuItem{
 			{Label: "&Refresh", Shortcut: "F5", Do: w.reload},
 			{Label: "&Target", Sub: w.targetMenu()},
+			{Label: "&Install qm hooks...", Disabled: w.tgt.Kind != target.Local, Do: func() { w.confirmHooks("install") }},
+			{Label: "&Uninstall qm hooks...", Disabled: w.tgt.Kind != target.Local, Do: func() { w.confirmHooks("uninstall") }},
 			{Separator: true},
 			{Label: "&Quit", Do: w.app.Quit},
 		}},
@@ -86,4 +90,22 @@ func (w *window) viewMenu() []ui.MenuItem {
 		items = append(items, ui.MenuItem{Separator: true}, ui.MenuItem{Label: "&Columns", Sub: t.ColumnItems()})
 	}
 	return items
+}
+
+// confirmHooks previews `qm install|uninstall` on the Local target (dry run), then
+// applies it only if the user confirms. settings.json is backed up by qm itself.
+func (w *window) confirmHooks(verb string) {
+	t, bin := w.tgt, qmBinary()
+	preview, err := runQM(bin, hookArgs(verb, t, true))
+	if err != nil {
+		w.errMsg = err.Error()
+		return
+	}
+	label := strings.ToUpper(verb[:1]) + verb[1:]
+	w.app.Confirm(label+" qm hooks", "Changes to "+filepath.Join(t.Claude, "settings.json")+":\n\n"+preview, label, func() {
+		if _, err := runQM(bin, hookArgs(verb, t, false)); err != nil {
+			w.errMsg = err.Error()
+		}
+		w.reload()
+	})
 }

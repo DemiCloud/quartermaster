@@ -113,6 +113,28 @@ func qmBinary() string {
 	return "qm"
 }
 
+// hookArgs builds the `qm install|uninstall` arguments for a target; dry previews only.
+func hookArgs(verb string, t target.Target, dry bool) []string {
+	args := []string{verb, "--settings", filepath.Join(t.Claude, "settings.json"), "--state", t.State}
+	if dry {
+		args = append(args, "-n")
+	}
+	return args
+}
+
+// runQM runs bin with args and returns its trimmed combined output.
+func runQM(bin string, args []string) (string, error) {
+	out, err := exec.Command(bin, args...).CombinedOutput()
+	res := strings.TrimSpace(string(out))
+	if err != nil {
+		if res == "" {
+			res = err.Error()
+		}
+		return res, fmt.Errorf("%s", res)
+	}
+	return res, nil
+}
+
 // simulate runs qm for the current target: directly when local, through wsl.exe otherwise.
 func (w *window) simulate(tool, arg string) (string, error) {
 	if w.tgt.Kind == target.WSL {
