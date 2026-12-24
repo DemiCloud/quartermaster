@@ -2,6 +2,7 @@ package main
 
 import (
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +74,9 @@ func TestSimArgs(t *testing.T) {
 }
 
 func TestSimulate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths and file modes")
+	}
 	// /bin/echo stands in for qm: it prints the arguments it is given.
 	got, err := simulate("/bin/echo", nil, "Bash", "ls")
 	if err != nil || !strings.Contains(got, "simulate -t Bash -c ls") {
@@ -172,6 +176,9 @@ func TestReworkRows(t *testing.T) {
 }
 
 func TestSimulatePrefix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths and file modes")
+	}
 	// A prefix stands in for `wsl.exe -d <distro> -- qm`: it comes before the qm arguments.
 	got, err := simulate("/bin/echo", []string{"-d", "Ubuntu", "--", "qm"}, "Read", "/etc/hosts")
 	if err != nil || !strings.Contains(got, "-d Ubuntu -- qm policy simulate -t Read -f /etc/hosts") {

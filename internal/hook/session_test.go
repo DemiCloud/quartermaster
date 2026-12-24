@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -211,7 +212,7 @@ func TestCheckpointStop(t *testing.T) {
 				t.Fatalf("output %q, fires=%v", out, tt.fires)
 			}
 			if tt.fires {
-				if !strings.Contains(string(out), filepath.Join(cwd, ".scratch", "HANDOFF.md")) || !strings.Contains(string(out), tt.reason) {
+				if !strings.Contains(string(out), jsonEsc(filepath.Join(cwd, ".scratch", "HANDOFF.md"))) || !strings.Contains(string(out), tt.reason) {
 					t.Errorf("output %s", out)
 				}
 				if CheckpointStop(in, s) != nil {
@@ -230,7 +231,7 @@ func TestCheckpointWorkspacePath(t *testing.T) {
 	}
 	in := Input{SessionID: "s1", CWD: ws, LastAssistantMessage: "Want me to?", TranscriptPath: transcript(t, 90000)}
 	out := CheckpointStop(in, s)
-	if !strings.Contains(string(out), filepath.Join(ws, ".meta", "HANDOFF.md")) {
+	if !strings.Contains(string(out), jsonEsc(filepath.Join(ws, ".meta", "HANDOFF.md"))) {
 		t.Errorf("output %s", out)
 	}
 }
@@ -244,7 +245,7 @@ func TestHandoffStart(t *testing.T) {
 	h := filepath.Join(cwd, ".scratch", "HANDOFF.md")
 	write(t, h, "# Handoff\nGoal: ship")
 	out := HandoffStart(in, s)
-	if !strings.Contains(string(out), "Goal: ship") || !strings.Contains(string(out), h) {
+	if !strings.Contains(string(out), "Goal: ship") || !strings.Contains(string(out), jsonEsc(h)) {
 		t.Fatalf("output %s", out)
 	}
 	if HandoffStart(in, s) != nil {
@@ -260,4 +261,10 @@ func TestHandoffStart(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(cwd, ".scratch", "consumed")); err == nil {
 		t.Error("wrote into repo")
 	}
+}
+
+// jsonEsc returns p as it appears inside a JSON string (backslashes doubled).
+func jsonEsc(p string) string {
+	b, _ := json.Marshal(p)
+	return string(b[1 : len(b)-1])
 }

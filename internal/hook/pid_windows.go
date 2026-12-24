@@ -2,15 +2,17 @@
 
 package hook
 
-import "os"
+import "syscall"
 
-// pidAlive reports whether a process with this id exists; FindProcess opens a
-// handle on Windows and fails for a process that has exited.
+// pidAlive reports whether a process with this id is still running. A handle
+// can outlive its process, so the exit code is checked as well.
 func pidAlive(pid int) bool {
-	p, err := os.FindProcess(pid)
+	const queryLimited, stillActive = 0x1000, 259
+	h, err := syscall.OpenProcess(queryLimited, false, uint32(pid))
 	if err != nil {
 		return false
 	}
-	_ = p.Release()
-	return true
+	defer syscall.CloseHandle(h)
+	var code uint32
+	return syscall.GetExitCodeProcess(h, &code) == nil && code == stillActive
 }

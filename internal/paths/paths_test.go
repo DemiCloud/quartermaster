@@ -2,10 +2,14 @@ package paths
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 func TestState(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths and file modes")
+	}
 	tests := []struct {
 		name, qm, xdg, home, want string
 	}{

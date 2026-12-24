@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -359,6 +360,9 @@ func TestLoadBadFileWrapsPath(t *testing.T) {
 }
 
 func TestDefaultPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix paths and file modes")
+	}
 	t.Run("QM_POLICY wins", func(t *testing.T) {
 		t.Setenv("QM_POLICY", "/custom/ladder.toml")
 		t.Setenv("XDG_CONFIG_HOME", "/xdg")
