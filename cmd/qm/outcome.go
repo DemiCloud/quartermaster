@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os/exec"
 	"time"
 
 	"github.com/spf13/pflag"
@@ -48,7 +47,7 @@ func recordChecked(logPath, id, outcome, check, checkBy, dir string) error {
 	if check != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		c := exec.CommandContext(ctx, "sh", "-c", check)
+		c := shellCommand(ctx, check)
 		c.Dir = dir
 		ok := c.Run() == nil
 		e.Verified, e.CheckBy = &ok, checkBy

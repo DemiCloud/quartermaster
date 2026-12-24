@@ -17,6 +17,8 @@ func TestBuiltinCheck(t *testing.T) {
 		{"redirect", "echo hi > out.txt", "redirect"},
 		{"append", "echo hi >> out.txt", "redirect"},
 		{"dev null", "make 2>/dev/null", ""},
+		{"to nul", "make > NUL", ""},
+		{"to nul lower", "make 2>nul", ""},
 		{"stderr merge", "make 2>&1", ""},
 		{"to dev null", "make > /dev/null", ""},
 		{"pipe to tee", "make | tee log", "tee"},

@@ -7,8 +7,10 @@ package rules
 import (
 	"errors"
 	"fmt"
+	demibase "github.com/DemiCloud/DemiBase"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -24,6 +26,11 @@ type Config struct {
 func Dir() string {
 	if v := os.Getenv("QM_RULES_DIR"); v != "" {
 		return v
+	}
+	if runtime.GOOS == "windows" {
+		if d, err := demibase.Find("quartermaster"); err == nil && d.Config != "" {
+			return d.Config
+		}
 	}
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
 		return filepath.Join(xdg, "quartermaster")

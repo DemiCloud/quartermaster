@@ -34,7 +34,7 @@ func writesFile(bare string) bool {
 		for j < len(bare) && strings.IndexByte(" \t\r\n\f\v", bare[j]) >= 0 {
 			j++
 		}
-		if j >= len(bare) || strings.IndexByte("|&;", bare[j]) >= 0 || strings.HasPrefix(bare[j:], "/dev/null") {
+		if j >= len(bare) || strings.IndexByte("|&;", bare[j]) >= 0 || strings.HasPrefix(bare[j:], "/dev/null") || strings.HasPrefix(strings.ToLower(bare[j:]), "nul") {
 			continue
 		}
 		return true

@@ -8,3 +8,13 @@ permissions:
 jobs:
   check:
     uses: DemiCloud/DemiBase/.github/workflows/go-check.yml@v0.7.1
+  windows:
+    runs-on: windows-latest
+    # Advisory until the suite is proven on Windows; drop continue-on-error then.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test ./...

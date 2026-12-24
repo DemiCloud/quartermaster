@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -109,6 +110,11 @@ type fileData struct {
 func DefaultPath() string {
 	if v := os.Getenv("QM_CREDENTIALS"); v != "" {
 		return v
+	}
+	if runtime.GOOS == "windows" {
+		if d, err := demibase.Find("quartermaster"); err == nil && d.State != "" {
+			return filepath.Join(d.State, "credentials.json")
+		}
 	}
 	if xdg := os.Getenv("XDG_STATE_HOME"); xdg != "" {
 		return filepath.Join(xdg, "quartermaster", "credentials.json")
