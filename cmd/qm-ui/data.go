@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,24 +12,172 @@ import (
 	"time"
 
 	"github.com/demicloud/quartermaster/internal/dlog"
+	"github.com/demicloud/quartermaster/internal/install"
 	"github.com/demicloud/quartermaster/internal/inventory"
 	"github.com/demicloud/quartermaster/internal/target"
 )
 
+// kindItems returns the items of one kind, in scan order.
+func kindItems(items []inventory.Item, kind string) []inventory.Item {
+	var out []inventory.Item
+	for _, it := range items {
+		if it.Kind == kind {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// stateOf is the State cell of an item.
+func stateOf(it inventory.Item) string {
+	if it.Enabled {
+		return "enabled"
+	}
+	return "disabled"
+}
+
 // itemRows returns the inventory rows of one kind as name, state, source, detail.
 func itemRows(items []inventory.Item, kind string) [][4]string {
 	var rows [][4]string
-	for _, it := range items {
-		if it.Kind != kind {
-			continue
-		}
-		state := "on"
-		if !it.Enabled {
-			state = "off"
-		}
-		rows = append(rows, [4]string{it.Name, state, it.Source, it.Detail})
+	for _, it := range kindItems(items, kind) {
+		rows = append(rows, [4]string{it.Name, stateOf(it), it.Source, it.Detail})
 	}
 	return rows
+}
+
+// withDisabledHooks adds the hooks qm parked outside settings.json to items as
+// disabled Hook items, keeping Scan's order. settingsPath is their source.
+func withDisabledHooks(items []inventory.Item, parked []install.HookRef, settingsPath string) []inventory.Item {
+	if len(parked) == 0 {
+		return items
+	}
+	out := append([]inventory.Item(nil), items...)
+	for _, h := range parked {
+		out = append(out, inventory.Item{Kind: inventory.Hook, Name: h.Event, Enabled: false, Source: settingsPath,
+			Detail: strings.TrimSpace(h.Matcher + " " + h.Command), Path: settingsPath})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Kind != out[j].Kind {
+			return out[i].Kind < out[j].Kind
+		}
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].Detail < out[j].Detail
+	})
+	return out
+}
+
+// canToggle reports whether an item of this kind has an enable/disable action.
+func canToggle(kind string) bool {
+	switch kind {
+	case inventory.Plugin, inventory.Skill, inventory.Agent, inventory.MCP, inventory.Hook:
+		return true
+	}
+	return false
+}
+
+// toggleLabel is the menu label for flipping an item: Disable when enabled.
+func toggleLabel(it inventory.Item) string {
+	if it.Enabled {
+		return "&Disable"
+	}
+	return "&Enable"
+}
+
+// fileBacked reports whether Enter on the item shows a file's contents.
+func fileBacked(it inventory.Item) bool {
+	switch it.Kind {
+	case inventory.File, inventory.Skill, inventory.Agent:
+		return it.Path != ""
+	}
+	return false
+}
+
+// viewLang is the highlight language for a file name; markdown stays plain.
+func viewLang(path string, lookup func(string) string) string {
+	if strings.EqualFold(filepath.Ext(path), ".md") {
+		return ""
+	}
+	return lookup(path)
+}
+
+// detailText is what Enter shows for an item that has no file of its own.
+func detailText(it inventory.Item) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Name:   %s\nKind:   %s\nState:  %s\nSource: %s\n", it.Name, it.Kind, stateOf(it), it.Source)
+	if it.Detail != "" {
+		fmt.Fprintf(&b, "Detail: %s\n", it.Detail)
+	}
+	if it.Path != "" {
+		fmt.Fprintf(&b, "File:   %s\n", it.Path)
+	}
+	return b.String()
+}
+
+// resolveHook finds the matcher and command of a Hook item, which Scan folds
+// into one Detail string: in the parked list when disabled, else in settings.json.
+func resolveHook(settingsPath, stateDir string, it inventory.Item) (matcher, command string, err error) {
+	if !it.Enabled {
+		parked, err := install.DisabledHooks(stateDir)
+		if err != nil {
+			return "", "", err
+		}
+		for _, h := range parked {
+			if h.Event == it.Name && strings.TrimSpace(h.Matcher+" "+h.Command) == it.Detail {
+				return h.Matcher, h.Command, nil
+			}
+		}
+		return "", "", fmt.Errorf("hook %s %q is not in the disabled list", it.Name, it.Detail)
+	}
+	b, err := os.ReadFile(settingsPath)
+	if err != nil {
+		return "", "", err
+	}
+	var s struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		return "", "", err
+	}
+	for _, g := range s.Hooks[it.Name] {
+		for _, h := range g.Hooks {
+			if strings.TrimSpace(g.Matcher+" "+h.Command) == it.Detail {
+				return g.Matcher, h.Command, nil
+			}
+		}
+	}
+	return "", "", fmt.Errorf("hook %s %q is not in %s", it.Name, it.Detail, settingsPath)
+}
+
+// setEnabled applies an enable/disable to one item in the Local target's settings.
+func setEnabled(t target.Target, it inventory.Item, on bool, now time.Time) error {
+	sp := filepath.Join(t.Claude, "settings.json")
+	switch it.Kind {
+	case inventory.Plugin:
+		return install.SetPlugin(sp, t.State, it.Name, on, now)
+	case inventory.Skill:
+		return install.SetSkill(sp, t.State, it.Name, on, now)
+	case inventory.Agent:
+		return install.SetAgent(sp, t.State, it.Name, on, now)
+	case inventory.MCP:
+		return install.SetMCP(sp, t.State, it.Name, on, now)
+	case inventory.Hook:
+		m, c, err := resolveHook(sp, t.State, it)
+		if err != nil {
+			return err
+		}
+		if on {
+			return install.EnableHook(sp, t.State, it.Name, m, c, now)
+		}
+		return install.DisableHook(sp, t.State, it.Name, m, c, now)
+	}
+	return fmt.Errorf("%s cannot be switched", it.Kind)
 }
 
 // tierRow is one tier's delegation totals.

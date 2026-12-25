@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/DemiCloud/DemiGlass/ui"
-	"github.com/demicloud/quartermaster/internal/inventory"
 	"github.com/demicloud/quartermaster/internal/target"
 	"github.com/demicloud/quartermaster/internal/version"
 )
@@ -52,16 +51,16 @@ func (w *window) editMenu() []ui.MenuItem {
 	return w.rowMenu(w.tabs.Selected, row)
 }
 
-// rowMenu is the menu for a row of tab i (-1 for none): plugin on/off where it
-// applies, then the copy items. It serves both the Edit menu and right-click.
+// rowMenu is the menu for a row of tab i (-1 for none): open, enable/disable
+// (Local target only), then the copy items. It serves both the Edit menu and right-click.
 func (w *window) rowMenu(i, row int) []ui.MenuItem {
 	var items []ui.MenuItem
-	if i < len(kinds) && kinds[i].kind == inventory.Plugin && row >= 0 && row < len(w.rows[i]) {
-		label := "&Disable"
-		if w.rows[i][row][1] == "off" {
-			label = "&Enable"
+	if it, ok := w.item(i, row); ok {
+		items = append(items, ui.MenuItem{Label: "&Open", Shortcut: "Enter", Do: func() { w.open(i, row) }})
+		if canToggle(it.Kind) {
+			items = append(items, ui.MenuItem{Label: toggleLabel(it), Shortcut: "Ctrl+E", Disabled: w.tgt.Kind != target.Local, Do: func() { w.toggle(it) }})
 		}
-		items = append(items, ui.MenuItem{Label: label, Do: func() { w.togglePlugin(i, row) }}, ui.MenuItem{Separator: true})
+		items = append(items, ui.MenuItem{Separator: true})
 	}
 	t := &w.tables[i]
 	return append(items,

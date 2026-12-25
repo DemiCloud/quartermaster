@@ -1,7 +1,8 @@
 // qm-ui is the DemiGlass window onto what qm manages: the plugins, skills,
 // agents, MCP servers and hooks Claude Code loads, and the delegation log.
-// It is read-only except plugin on/off (double-click, Enter or right-click),
-// which edits enabledPlugins in settings.json after backing the file up.
+// It shows config files read-only (Enter) and, on the Local target, switches
+// plugins, skills, agents, MCP servers and hooks on and off from the row menu
+// or Ctrl+E; settings.json is backed up first.
 package main
 
 import (
@@ -27,6 +28,7 @@ var kinds = []struct{ title, kind string }{
 	{"Agents", inventory.Agent},
 	{"MCP servers", inventory.MCP},
 	{"Hooks", inventory.Hook},
+	{"Files", inventory.File},
 }
 
 type window struct {
@@ -39,6 +41,7 @@ type window struct {
 	tables          []ui.Table // one per kind, then delegation, sup, outcomes, rework
 	items           []inventory.Item
 	rows            [][][4]string
+	rowItems        [][]inventory.Item // the item behind each row of rows
 	tiers           []tierRow
 	sups            []supRow
 	outcomes        []outcomeRow
@@ -68,13 +71,14 @@ func (w *window) init() {
 	w.tabs.Titles = make([]string, 0, len(kinds)+1)
 	w.tables = make([]ui.Table, len(kinds)+4)
 	w.rows = make([][][4]string, len(kinds))
+	w.rowItems = make([][]inventory.Item, len(kinds))
 	for i, k := range kinds {
 		i := i
 		w.tabs.Titles = append(w.tabs.Titles, k.title)
 		w.tables[i] = ui.Table{
 			Columns: []ui.Column{
 				{Title: "Name", Width: 240},
-				{Title: "State", Width: 70},
+				{Title: "State", Width: 80},
 				{Title: "Source", Width: 360},
 				{Title: "Detail", Width: 240},
 			},
@@ -83,15 +87,13 @@ func (w *window) init() {
 			Placeholder: "Nothing configured",
 			Key:         func(r int) string { return w.rows[i][r][0] },
 			Style: func(r, c int) ui.CellStyle {
-				if c == 1 && w.rows[i][r][1] == "off" {
-					return ui.CellStyle{Fg: ui.RGBA{R: 160, G: 160, B: 160, A: 255}}
+				if w.rows[i][r][1] == "disabled" {
+					return ui.CellStyle{Fg: ui.RGBA{R: 140, G: 140, B: 140, A: 255}}
 				}
 				return ui.CellStyle{}
 			},
 		}
-		if k.kind == inventory.Plugin {
-			w.tables[i].OnOpen = func(r int) { w.togglePlugin(i, r) }
-		}
+		w.tables[i].OnOpen = func(r int) { w.open(i, r) }
 	}
 	d := len(kinds)
 	w.tabs.Titles = append(w.tabs.Titles, "Delegation")
@@ -212,6 +214,9 @@ func scan(t target.Target) scanned {
 	if err != nil {
 		s.errMsg = err.Error()
 	}
+	if parked, err := install.DisabledHooks(t.State); err == nil {
+		items = withDisabledHooks(items, parked, filepath.Join(t.Claude, "settings.json"))
+	}
 	s.items = items
 	ev, err := dlog.ReadAll(t.Log)
 	if err != nil && s.errMsg == "" {
@@ -227,6 +232,7 @@ func (w *window) apply(s scanned) {
 	w.items = s.items
 	for i, k := range kinds {
 		w.rows[i] = itemRows(s.items, k.kind)
+		w.rowItems[i] = kindItems(s.items, k.kind)
 		w.tables[i].Refresh()
 	}
 	w.tiers = tierRows(s.ev)
@@ -269,14 +275,67 @@ func (w *window) reloadAsync() {
 	}()
 }
 
-// togglePlugin flips one plugin in settings.json (backed up first), then rescans.
-func (w *window) togglePlugin(tab, row int) {
-	r := w.rows[tab][row]
-	err := install.SetPlugin(filepath.Join(w.tgt.Claude, "settings.json"), w.tgt.State, r[0], r[1] == "off", time.Now())
-	w.reload()
-	if err != nil {
-		w.errMsg = err.Error()
+// item is the inventory item behind row of inventory tab tab.
+func (w *window) item(tab, row int) (inventory.Item, bool) {
+	if tab >= len(kinds) || row < 0 || row >= len(w.rowItems[tab]) {
+		return inventory.Item{}, false
 	}
+	return w.rowItems[tab][row], true
+}
+
+// toggle switches one item on or off in the Local target's settings.json
+// (backed up first), rescans and reports the result.
+func (w *window) toggle(it inventory.Item) {
+	if w.tgt.Kind != target.Local || !canToggle(it.Kind) {
+		return
+	}
+	on := !it.Enabled
+	verb := map[bool]string{true: "Enabled", false: "Disabled"}[on]
+	if err := setEnabled(w.tgt, it, on, time.Now()); err != nil {
+		w.app.Alert("Cannot change "+it.Name, err.Error())
+		return
+	}
+	w.reload()
+	w.app.Toast(verb + " " + it.Kind + " " + it.Name)
+}
+
+// open shows the item behind a row: its file when it has one, else its detail.
+func (w *window) open(tab, row int) {
+	it, ok := w.item(tab, row)
+	if !ok {
+		return
+	}
+	text, lang := detailText(it), ""
+	if it.Path != "" && it.Kind != inventory.Hook && it.Kind != inventory.MCP && it.Kind != inventory.Plugin {
+		var err error
+		if text, err = inventory.ReadFile(w.tgt.Claude, it.Path); err != nil {
+			w.app.Alert("Cannot open "+it.Name, err.Error())
+			return
+		}
+		lang = viewLang(it.Path, ui.LangForFile)
+	}
+	w.showText(it.Name, text, lang)
+}
+
+// codeView is a Dialog body that draws one read-only code block.
+type codeView struct{ cb *ui.CodeBlock }
+
+func (v codeView) Draw(c *ui.Canvas, r ui.Rect) { c.CodeBlock(v.cb, r) }
+func (v codeView) Event(ui.Event) bool          { return false }
+
+// showText opens a read-only modal with Copy and Close; Esc closes it.
+func (w *window) showText(title, text, lang string) {
+	d := &ui.Dialog{
+		Title:    title,
+		Body:     codeView{ui.NewCodeBlock(text, lang)},
+		BodySize: ui.Size{W: 760, H: 380},
+		Left: []ui.DialogButton{{Label: "Copy", Keep: true, Do: func() {
+			w.app.SetClipboard(text)
+			w.app.Toast("Copied")
+		}}},
+		Right: []ui.DialogButton{{Label: "Close", Default: true, Cancel: true}},
+	}
+	d.Open(w.app)
 }
 
 // HitTest is the window's ui.Config.HitTest: the menu row doubles as the title bar.
@@ -325,6 +384,22 @@ func (w *window) Event(e ui.Event) bool {
 	if e.Kind == ui.EventKey && e.Key == ui.KeyF5 {
 		w.reloadAsync()
 		return true
+	}
+	if e.Kind == ui.EventKey && e.Ctrl && !e.Shift && !e.Alt {
+		switch e.Key {
+		case ui.KeyF:
+			if w.table() != nil {
+				w.app.Focus(&w.find)
+				return true
+			}
+		case ui.KeyE:
+			if t := w.table(); t != nil && len(t.Selected()) > 0 {
+				if it, ok := w.item(w.tabs.Selected, t.Cursor()); ok {
+					w.toggle(it)
+					return true
+				}
+			}
+		}
 	}
 	if w.tabs.Event(e) {
 		return true

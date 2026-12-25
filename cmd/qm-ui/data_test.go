@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/demicloud/quartermaster/internal/dlog"
+	"github.com/demicloud/quartermaster/internal/install"
 	"github.com/demicloud/quartermaster/internal/inventory"
 	"github.com/demicloud/quartermaster/internal/target"
 )
@@ -23,8 +25,8 @@ func TestItemRows(t *testing.T) {
 		kind string
 		want [][4]string
 	}{
-		{inventory.Plugin, [][4]string{{"alice@example.org", "on", "settings.json", ""}, {"bob@example.org", "off", "settings.json", ""}}},
-		{inventory.Skill, [][4]string{{"pickup", "on", "skills/pickup", ""}}},
+		{inventory.Plugin, [][4]string{{"alice@example.org", "enabled", "settings.json", ""}, {"bob@example.org", "disabled", "settings.json", ""}}},
+		{inventory.Skill, [][4]string{{"pickup", "enabled", "skills/pickup", ""}}},
 		{inventory.MCP, nil},
 	}
 	for _, tc := range tests {
@@ -214,5 +216,108 @@ func TestHookArgs(t *testing.T) {
 	}
 	if got := hookArgs("uninstall", tg, false); len(got) != 5 || got[0] != "uninstall" {
 		t.Errorf("live: got %v", got)
+	}
+}
+
+func TestWithDisabledHooks(t *testing.T) {
+	items := []inventory.Item{
+		{Kind: inventory.Hook, Name: "PreToolUse", Enabled: true, Detail: "Bash qm hook pretool-bash"},
+		{Kind: inventory.Plugin, Name: "alice@example.org", Enabled: true},
+	}
+	parked := []install.HookRef{{Event: "PostToolUse", Matcher: "Edit", Command: "qm hook go-fmt"}, {Event: "Stop", Command: "qm hook stop"}}
+	got := itemRows(withDisabledHooks(items, parked, "settings.json"), inventory.Hook)
+	want := [][4]string{
+		{"PostToolUse", "disabled", "settings.json", "Edit qm hook go-fmt"},
+		{"PreToolUse", "enabled", "", "Bash qm hook pretool-bash"},
+		{"Stop", "disabled", "settings.json", "qm hook stop"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if n := len(withDisabledHooks(items, nil, "x")); n != 2 {
+		t.Errorf("no parked hooks changed the list: %d", n)
+	}
+}
+
+func TestRowActions(t *testing.T) {
+	tests := []struct {
+		it     inventory.Item
+		toggle bool
+		label  string
+		file   bool
+	}{
+		{inventory.Item{Kind: inventory.Plugin, Enabled: true, Path: "s.json"}, true, "&Disable", false},
+		{inventory.Item{Kind: inventory.Skill, Enabled: false, Path: "a/SKILL.md"}, true, "&Enable", true},
+		{inventory.Item{Kind: inventory.Agent, Enabled: true, Path: "a.md"}, true, "&Disable", true},
+		{inventory.Item{Kind: inventory.MCP, Enabled: true, Path: "s.json"}, true, "&Disable", false},
+		{inventory.Item{Kind: inventory.Hook, Enabled: false}, true, "&Enable", false},
+		{inventory.Item{Kind: inventory.File, Enabled: true, Path: "CLAUDE.md"}, false, "&Disable", true},
+		{inventory.Item{Kind: inventory.File, Enabled: true}, false, "&Disable", false},
+	}
+	for _, tc := range tests {
+		if got := canToggle(tc.it.Kind); got != tc.toggle {
+			t.Errorf("%v canToggle = %v", tc.it, got)
+		}
+		if got := toggleLabel(tc.it); got != tc.label {
+			t.Errorf("%v label = %q", tc.it, got)
+		}
+		if got := fileBacked(tc.it); got != tc.file {
+			t.Errorf("%v fileBacked = %v", tc.it, got)
+		}
+	}
+}
+
+func TestViewLang(t *testing.T) {
+	lookup := func(string) string { return "json" }
+	if got := viewLang("CLAUDE.md", lookup); got != "" {
+		t.Errorf("markdown = %q", got)
+	}
+	if got := viewLang("settings.json", lookup); got != "json" {
+		t.Errorf("json = %q", got)
+	}
+}
+
+func TestSetEnabledHooks(t *testing.T) {
+	dir := t.TempDir()
+	claude, state := filepath.Join(dir, "claude"), filepath.Join(dir, "state")
+	if err := os.MkdirAll(claude, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sp := filepath.Join(claude, "settings.json")
+	src := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"qm hook pretool-bash"}]}]}}`
+	if err := os.WriteFile(sp, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tg := target.Target{Kind: target.Local, Claude: claude, State: state}
+	now := time.Unix(1700000000, 0)
+	scanHooks := func() []inventory.Item {
+		items, err := inventory.Scan(claude)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parked, err := install.DisabledHooks(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return kindItems(withDisabledHooks(items, parked, sp), inventory.Hook)
+	}
+	hs := scanHooks()
+	if len(hs) != 1 || !hs[0].Enabled {
+		t.Fatalf("before: %+v", hs)
+	}
+	if err := setEnabled(tg, hs[0], false, now); err != nil {
+		t.Fatal(err)
+	}
+	if hs = scanHooks(); len(hs) != 1 || hs[0].Enabled {
+		t.Fatalf("after disable: %+v", hs)
+	}
+	if err := setEnabled(tg, hs[0], true, now); err != nil {
+		t.Fatal(err)
+	}
+	if hs = scanHooks(); len(hs) != 1 || !hs[0].Enabled {
+		t.Fatalf("after enable: %+v", hs)
+	}
+	if err := setEnabled(tg, inventory.Item{Kind: inventory.File}, false, now); err == nil {
+		t.Error("file toggle accepted")
 	}
 }
