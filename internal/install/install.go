@@ -225,6 +225,11 @@ func Uninstall(settingsPath, stateDir string, dry bool) (*Result, error) {
 		return nil, err
 	}
 	res := &Result{}
+	stash, err := DisabledHooks(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	stashChanged := false
 	hooks := root.Get("hooks")
 	for i := len(m.Entries) - 1; i >= 0; i-- {
 		e := m.Entries[i]
@@ -243,6 +248,12 @@ func Uninstall(settingsPath, stateDir string, dry bool) (*Result, error) {
 			idx = indexOfCommand(hl, e.Command)
 		}
 		if idx < 0 {
+			if si := stashIndex(stash, e.Event, e.Matcher, e.Command); si >= 0 {
+				stash = append(stash[:si:si], stash[si+1:]...)
+				stashChanged = true
+				res.Changes = append(res.Changes, fmt.Sprintf("drop disabled %s (%s %q)", e.Command, e.Event, e.Matcher))
+				continue
+			}
 			res.Notes = append(res.Notes, fmt.Sprintf("%s is already gone (%s %q)", e.Command, e.Event, e.Matcher))
 			continue
 		}
@@ -275,6 +286,11 @@ func Uninstall(settingsPath, stateDir string, dry bool) (*Result, error) {
 	if err := demibase.WriteFile(settingsPath, res.New, fi.Mode().Perm()); err != nil {
 		return nil, err
 	}
+	if stashChanged {
+		if err := saveStash(stateDir, stash); err != nil {
+			return nil, err
+		}
+	}
 	if err := os.Remove(ManifestPath(stateDir)); err != nil {
 		return nil, err
 	}
@@ -284,7 +300,7 @@ func Uninstall(settingsPath, stateDir string, dry bool) (*Result, error) {
 // Finding is one doctor result.
 type Finding struct {
 	Entry  Entry
-	Status string // ok | modified | missing
+	Status string // ok | modified | missing | disabled
 }
 
 // Doctor compares the manifest with the current settings file.
@@ -294,6 +310,10 @@ func Doctor(settingsPath, stateDir string) ([]Finding, error) {
 		return nil, err
 	}
 	root, err := parseSettings(settingsPath)
+	if err != nil {
+		return nil, err
+	}
+	stash, err := DisabledHooks(stateDir)
 	if err != nil {
 		return nil, err
 	}
@@ -313,6 +333,9 @@ func Doctor(settingsPath, stateDir string) ([]Finding, error) {
 					}
 				}
 			}
+		}
+		if st == "missing" && stashIndex(stash, e.Event, e.Matcher, e.Command) >= 0 {
+			st = "disabled"
 		}
 		out = append(out, Finding{Entry: e, Status: st})
 	}
