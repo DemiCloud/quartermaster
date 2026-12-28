@@ -1,8 +1,8 @@
-// qm-ui is the DemiGlass window onto what qm manages: the plugins, skills,
-// agents, MCP servers and hooks Claude Code loads, and the delegation log.
-// It shows config files read-only (Enter) and, on the Local target, switches
-// plugins, skills, agents, MCP servers and hooks on and off from the row menu
-// or Ctrl+E; settings.json is backed up first.
+// qm-ui is the DemiGlass window onto what qm manages: an overview, editors
+// for the ladder's tiers and endpoints, the hooks, plugins, skills, agents and
+// MCP servers Claude Code loads, and the delegation log. Items open in dialogs
+// that explain them and, on the Local target, switch them on and off or edit
+// their files; every write is backed up first.
 package main
 
 import (
@@ -21,14 +21,52 @@ import (
 	"github.com/demicloud/quartermaster/internal/version"
 )
 
-// kinds are the inventory tabs, in order; the delegation tabs and Policy follow them.
+// The tabs: these pages, then one table per inventory kind, the four log
+// tables, and Simulate.
+const (
+	tabOverview = iota
+	tabTiers
+	tabEndpoints
+	front // index of the first table tab
+)
+
 var kinds = []struct{ title, kind string }{
+	{"Hooks", inventory.Hook},
 	{"Plugins", inventory.Plugin},
 	{"Skills", inventory.Skill},
 	{"Agents", inventory.Agent},
 	{"MCP servers", inventory.MCP},
-	{"Hooks", inventory.Hook},
 	{"Files", inventory.File},
+}
+
+var logTables = []struct{ title, help string }{
+	{"Delegation", "Work handed to each tier. Tokens in and out are what that tier's model read and wrote; only rows marked yes under Claude quota use your Claude quota."},
+	{"Supervisors", "Delegations grouped by the model that handed the work out, as that caller reported it. \"(not reported)\" means it did not say."},
+	{"Outcomes", "What became of delegated work, as reported back: accepted, reworked or rejected."},
+	{"Rework", "Guesses only: a file a subagent edited that the main session then edited again."},
+}
+
+var kindTabHelp = map[string]string{
+	inventory.Hook:   "Commands Claude Code runs automatically. Open one to see what it does; disable any of them here.",
+	inventory.Plugin: kindHelp[inventory.Plugin],
+	inventory.Skill:  kindHelp[inventory.Skill],
+	inventory.Agent:  kindHelp[inventory.Agent],
+	inventory.MCP:    kindHelp[inventory.MCP],
+	inventory.File:   "Claude Code's config and instruction files. Open one to read or edit it.",
+}
+
+func tableTitle(i int) string {
+	if i < len(kinds) {
+		return kinds[i].title
+	}
+	return logTables[i-len(kinds)].title
+}
+
+func tableHelp(i int) string {
+	if i < len(kinds) {
+		return kindTabHelp[kinds[i].kind]
+	}
+	return logTables[i-len(kinds)].help
 }
 
 type window struct {
@@ -56,6 +94,12 @@ type window struct {
 	targets         []target.Target // WSL distros; Local is implicit
 	scanning        bool            // a background rescan is running
 	status          string          // transient status-bar text, e.g. connecting
+	hookInfo        map[string]hookInfo
+	findings        []install.Finding
+	doc             *ladderDoc // nil when ladder.toml does not load
+	docErr          string
+	ed              editors
+	scroll          ui.ScrollView // the Overview page
 }
 
 func claudeDir() string {
@@ -68,7 +112,8 @@ func claudeDir() string {
 
 func (w *window) init() {
 	w.find.Placeholder = "Filter"
-	w.tabs.Titles = make([]string, 0, len(kinds)+1)
+	w.tabs.Titles = []string{"Overview", "Tiers", "Endpoints"}
+	w.initEditors()
 	w.tables = make([]ui.Table, len(kinds)+4)
 	w.rows = make([][][4]string, len(kinds))
 	w.rowItems = make([][]inventory.Item, len(kinds))
@@ -80,12 +125,12 @@ func (w *window) init() {
 				{Title: "Name", Width: 240},
 				{Title: "State", Width: 80},
 				{Title: "Source", Width: 360},
-				{Title: "Detail", Width: 240},
+				{Title: "Detail", Width: 400},
 			},
 			Len:         func() int { return len(w.rows[i]) },
 			Cell:        func(r, c int) string { return w.rows[i][r][c] },
 			Placeholder: "Nothing configured",
-			Key:         func(r int) string { return w.rows[i][r][0] },
+			Key:         func(r int) string { return hookKey(w.rowItems[i][r]) },
 			Style: func(r, c int) ui.CellStyle {
 				if w.rows[i][r][1] == "disabled" {
 					return ui.CellStyle{Fg: ui.RGBA{R: 140, G: 140, B: 140, A: 255}}
@@ -94,43 +139,65 @@ func (w *window) init() {
 			},
 		}
 		w.tables[i].OnOpen = func(r int) { w.open(i, r) }
+		if k.kind == inventory.Hook {
+			w.tables[i].Columns = []ui.Column{
+				{Title: "Hook", Width: 180},
+				{Title: "State", Width: 80},
+				{Title: "Runs when", Width: 330},
+				{Title: "What it does", Width: 480},
+			}
+		}
 	}
 	d := len(kinds)
-	w.tabs.Titles = append(w.tabs.Titles, "Delegation")
+	for _, t := range logTables {
+		w.tabs.Titles = append(w.tabs.Titles, t.title)
+	}
 	w.tables[d] = ui.Table{
 		Columns: []ui.Column{
 			{Title: "Tier", Width: 160},
+			{Title: "Claude quota", Width: 110},
 			{Title: "Calls", Width: 80, Align: ui.AlignRight},
 			{Title: "Failures", Width: 80, Align: ui.AlignRight},
 			{Title: "Skips", Width: 80, Align: ui.AlignRight},
 			{Title: "Tokens in", Width: 110, Align: ui.AlignRight},
 			{Title: "Tokens out", Width: 110, Align: ui.AlignRight},
 		},
-		Len:         func() int { return len(w.tiers) },
-		Cell:        func(r, c int) string { return w.tiers[r].cells()[c] },
+		Len: func() int { return len(w.tiers) },
+		Cell: func(r, c int) string {
+			switch {
+			case c == 1:
+				return w.paidBy(w.tiers[r].Tier)
+			case c > 1:
+				c--
+			}
+			return w.tiers[r].cells()[c]
+		},
 		Placeholder: "No delegation events in the last 14 days",
 	}
-	w.tabs.Titles = append(w.tabs.Titles, "Sup")
 	w.tables[d+1] = ui.Table{
 		Columns: []ui.Column{
-			{Title: "Sup", Width: 200},
+			{Title: "Supervisor", Width: 200},
 			{Title: "Runs", Width: 80, Align: ui.AlignRight},
 			{Title: "Accepted", Width: 90, Align: ui.AlignRight},
 			{Title: "Reworked", Width: 90, Align: ui.AlignRight},
 			{Title: "Rejected", Width: 90, Align: ui.AlignRight},
 		},
-		Len:         func() int { return len(w.sups) },
-		Cell:        func(r, c int) string { return w.sups[r].cells()[c] },
+		Len: func() int { return len(w.sups) },
+		Cell: func(r, c int) string {
+			if v := w.sups[r].cells()[c]; c > 0 || v != "-" {
+				return v
+			}
+			return "(not reported)"
+		},
 		Placeholder: "No delegation runs in the last 14 days",
 	}
-	w.tabs.Titles = append(w.tabs.Titles, "Outcomes")
 	w.tables[d+2] = ui.Table{
 		Columns: []ui.Column{
 			{Title: "Time", Width: 130},
 			{Title: "ID", Width: 120},
 			{Title: "Tier", Width: 90},
 			{Title: "Class", Width: 100},
-			{Title: "Sup", Width: 100},
+			{Title: "Supervisor", Width: 100},
 			{Title: "Outcome", Width: 80},
 			{Title: "Method", Width: 80},
 			{Title: "Verified", Width: 70},
@@ -140,7 +207,6 @@ func (w *window) init() {
 		Cell:        func(r, c int) string { return w.outcomes[r].cells()[c] },
 		Placeholder: "No outcomes reported in the last 14 days",
 	}
-	w.tabs.Titles = append(w.tabs.Titles, "Rework")
 	w.tables[d+3] = ui.Table{
 		Columns: []ui.Column{
 			{Title: "Time", Width: 130},
@@ -152,7 +218,7 @@ func (w *window) init() {
 		Cell:        func(r, c int) string { return w.reworks[r].cells()[c] },
 		Placeholder: "No inferred rework signals in the last 14 days",
 	}
-	w.tabs.Titles = append(w.tabs.Titles, "Policy")
+	w.tabs.Titles = append(w.tabs.Titles, "Simulate")
 	w.simTool.Text = "Bash"
 	w.simTool.Placeholder = "Tool"
 	w.simArg.Placeholder = "Command (Bash) or file path"
@@ -161,14 +227,25 @@ func (w *window) init() {
 	for i := range w.tables {
 		i := i
 		w.tables[i].OnMenu = func(r int) []ui.MenuItem { return w.rowMenu(i, r) }
+		if i >= len(kinds) {
+			w.tables[i].OnOpen = func(r int) { w.openRecord(i, r) }
+		}
 	}
 	w.tgt = localTarget()
 	w.reload()
 	w.discover()
 }
 
-// policyTab is the index of the Policy tab, which has no table.
-func policyTab() int { return len(kinds) + 4 }
+// simTab is the index of the Simulate tab.
+func simTab() int { return front + len(kinds) + len(logTables) }
+
+// tableIdx is the table behind the selected tab, or -1 on a page.
+func (w *window) tableIdx() int {
+	if i := w.tabs.Selected - front; i >= 0 && i < len(w.tables) {
+		return i
+	}
+	return -1
+}
 
 // runSim dry-runs the hooks on the typed tool call via `qm policy simulate`.
 func (w *window) runSim() {
@@ -184,6 +261,7 @@ func (w *window) runSim() {
 func (w *window) drawPolicy(c *ui.Canvas, r ui.Rect) {
 	x, y := r.X+c.Cols(8, 1), r.Y+c.Rows(8, 1)
 	rh := c.RowHeight() + c.Rows(8, 0)
+	y = text(c, "Try a tool call against the hooks: would it be allowed or denied? Nothing is run or logged.", x, y, r.W-2*c.Cols(8, 1), c.Theme().Muted) + c.Rows(8, 0)
 	c.Field(&w.simTool, x, y, min(c.Cols(120, 14), r.W-2*c.Cols(8, 1)))
 	y += rh
 	c.Field(&w.simArg, x, y, r.W-2*c.Cols(8, 1))
@@ -202,9 +280,11 @@ func (w *window) drawPolicy(c *ui.Canvas, r ui.Rect) {
 
 // scanned is one rescan's result, gathered without touching window state.
 type scanned struct {
-	items  []inventory.Item
-	ev     []dlog.Event
-	errMsg string
+	items    []inventory.Item
+	ev       []dlog.Event
+	errMsg   string
+	hooks    map[string]hookInfo
+	findings []install.Finding
 }
 
 // scan reads the target's inventory and delegation log. Safe off the UI thread.
@@ -218,6 +298,18 @@ func scan(t target.Target) scanned {
 		items = withDisabledHooks(items, parked, filepath.Join(t.Claude, "settings.json"))
 	}
 	s.items = items
+	s.hooks = map[string]hookInfo{}
+	sp := filepath.Join(t.Claude, "settings.json")
+	for _, it := range kindItems(items, inventory.Hook) {
+		matcher, command, err := resolveHook(sp, t.State, it)
+		if err != nil {
+			command = it.Detail
+		}
+		s.hooks[hookKey(it)] = describeHook(it.Name, matcher, command)
+	}
+	if fileExists(sp) {
+		s.findings, _ = install.Doctor(sp, t.State)
+	}
 	ev, err := dlog.ReadAll(t.Log)
 	if err != nil && s.errMsg == "" {
 		s.errMsg = err.Error()
@@ -230,9 +322,17 @@ func scan(t target.Target) scanned {
 func (w *window) apply(s scanned) {
 	w.errMsg = s.errMsg
 	w.items = s.items
+	w.hookInfo, w.findings = s.hooks, s.findings
+	w.loadDoc()
 	for i, k := range kinds {
 		w.rows[i] = itemRows(s.items, k.kind)
 		w.rowItems[i] = kindItems(s.items, k.kind)
+		if k.kind == inventory.Hook {
+			for r, it := range w.rowItems[i] {
+				h := s.hooks[hookKey(it)]
+				w.rows[i][r] = [4]string{h.Name, stateOf(it), h.When, h.Does}
+			}
+		}
 		w.tables[i].Refresh()
 	}
 	w.tiers = tierRows(s.ev)
@@ -299,45 +399,6 @@ func (w *window) toggle(it inventory.Item) {
 	w.app.Toast(verb + " " + it.Kind + " " + it.Name)
 }
 
-// open shows the item behind a row: its file when it has one, else its detail.
-func (w *window) open(tab, row int) {
-	it, ok := w.item(tab, row)
-	if !ok {
-		return
-	}
-	text, lang := detailText(it), ""
-	if it.Path != "" && it.Kind != inventory.Hook && it.Kind != inventory.MCP && it.Kind != inventory.Plugin {
-		var err error
-		if text, err = inventory.ReadFile(w.tgt.Claude, it.Path); err != nil {
-			w.app.Alert("Cannot open "+it.Name, err.Error())
-			return
-		}
-		lang = viewLang(it.Path, ui.LangForFile)
-	}
-	w.showText(it.Name, text, lang)
-}
-
-// codeView is a Dialog body that draws one read-only code block.
-type codeView struct{ cb *ui.CodeBlock }
-
-func (v codeView) Draw(c *ui.Canvas, r ui.Rect) { c.CodeBlock(v.cb, r) }
-func (v codeView) Event(ui.Event) bool          { return false }
-
-// showText opens a read-only modal with Copy and Close; Esc closes it.
-func (w *window) showText(title, text, lang string) {
-	d := &ui.Dialog{
-		Title:    title,
-		Body:     codeView{ui.NewCodeBlock(text, lang)},
-		BodySize: ui.Size{W: 760, H: 380},
-		Left: []ui.DialogButton{{Label: "Copy", Keep: true, Do: func() {
-			w.app.SetClipboard(text)
-			w.app.Toast("Copied")
-		}}},
-		Right: []ui.DialogButton{{Label: "Close", Default: true, Cancel: true}},
-	}
-	d.Open(w.app)
-}
-
 // HitTest is the window's ui.Config.HitTest: the menu row doubles as the title bar.
 func (w *window) HitTest(x, y int32) int { return w.title.HitTest(x, y) }
 
@@ -346,26 +407,22 @@ func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
 	th := c.Rows(36, 1)
 	w.title.Draw(c, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: th})
 	r = ui.Rect{X: r.X, Y: r.Y + th, W: r.W, H: r.H - th}
-	h := w.bar.Height(c)
-	fh := c.RowHeight() + c.Rows(8, 0)
-	parts := ui.Down(r, 0, ui.Flex(1), ui.Fixed(h))
+	parts := ui.Down(r, 0, ui.Flex(1), ui.Fixed(w.bar.Height(c)))
 	body := w.tabs.Draw(c, parts[0])
 
-	if w.tabs.Selected == policyTab() {
+	status := "Updated " + w.loaded.Format("15:04:05") + " from " + w.tgt.Name
+	switch i := w.tableIdx(); {
+	case i >= 0:
+		status = w.drawTable(c, body, i)
+	case w.tabs.Selected == tabOverview:
+		w.drawOverview(c, body)
+	case w.tabs.Selected == tabTiers:
+		w.drawTiers(c, body)
+	case w.tabs.Selected == tabEndpoints:
+		w.drawEndpoints(c, body)
+	default:
 		w.drawPolicy(c, body)
-		w.bar.Sections = []ui.StatusSection{{Text: "qm policy simulate: dry run, nothing is logged"}}
-		w.bar.Draw(c, parts[1])
-		return
-	}
-	rows := ui.Down(body, 0, ui.Fixed(fh), ui.Flex(1))
-	c.Field(&w.find, rows[0].X+c.Cols(8, 1), rows[0].Y+c.Rows(4, 0), min(c.Cols(240, 30), rows[0].W-2*c.Cols(8, 1)))
-	t := &w.tables[w.tabs.Selected]
-	t.SetFilter(w.find.Text)
-	t.Draw(c, rows[1].Inset(c.Px(8)))
-
-	status := fmt.Sprintf("%d shown, updated %s", t.Shown(), w.loaded.Format("15:04:05"))
-	if w.tabs.Selected == len(kinds)+2 {
-		status += ", " + w.coverage
+		status = "qm policy simulate: dry run, nothing is logged"
 	}
 	if w.status != "" {
 		status = w.status
@@ -375,6 +432,50 @@ func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
 	}
 	w.bar.Sections = []ui.StatusSection{{Text: status}}
 	w.bar.Draw(c, parts[1])
+}
+
+// drawTable draws table i under its description and toolbar and returns the
+// status text.
+func (w *window) drawTable(c *ui.Canvas, body ui.Rect, i int) string {
+	pad := c.Cols(8, 1)
+	x, width := body.X+pad, body.W-2*pad
+	y := text(c, tableHelp(i), x, body.Y+c.Rows(8, 0), width, c.Theme().Muted) + c.Rows(4, 0)
+	t := &w.tables[i]
+	t.SetFilter(w.find.Text)
+	fw := min(c.Cols(240, 30), width/2)
+	c.Field(&w.find, x, y, fw)
+
+	row := -1
+	if len(t.Selected()) > 0 {
+		row = t.Cursor()
+	}
+	var open, flip func()
+	label := "Disable"
+	if row >= 0 {
+		open = func() { w.openRecord(i, row) }
+		if it, ok := w.item(i, row); ok {
+			open = func() { w.open(i, row) }
+			if canToggle(it.Kind) && w.tgt.Kind == target.Local {
+				flip = func() { w.toggle(it) }
+			}
+			if !it.Enabled {
+				label = "Enable"
+			}
+		}
+	}
+	bs := []button{{"Open", 0, open}}
+	if i < len(kinds) && canToggle(kinds[i].kind) {
+		bs = append(bs, button{label, 0, flip})
+	}
+	buttons(c, x+fw+c.Cols(12, 1), y, bs...)
+	y += c.RowHeight() + c.Rows(12, 0)
+	t.Draw(c, ui.Rect{X: x, Y: y, W: width, H: body.Y + body.H - y - pad})
+
+	status := fmt.Sprintf("%d shown, updated %s", t.Shown(), w.loaded.Format("15:04:05"))
+	if i == len(kinds)+2 {
+		status += ", " + w.coverage
+	}
+	return status
 }
 
 func (w *window) Event(e ui.Event) bool {
@@ -394,7 +495,7 @@ func (w *window) Event(e ui.Event) bool {
 			}
 		case ui.KeyE:
 			if t := w.table(); t != nil && len(t.Selected()) > 0 {
-				if it, ok := w.item(w.tabs.Selected, t.Cursor()); ok {
+				if it, ok := w.item(w.tableIdx(), t.Cursor()); ok {
 					w.toggle(it)
 					return true
 				}
@@ -404,7 +505,15 @@ func (w *window) Event(e ui.Event) bool {
 	if w.tabs.Event(e) {
 		return true
 	}
-	return w.tabs.Selected < len(w.tables) && w.tables[w.tabs.Selected].Event(e)
+	switch i := w.tableIdx(); {
+	case i >= 0:
+		return w.tables[i].Event(e)
+	case w.tabs.Selected == tabOverview:
+		return w.scroll.Event(e)
+	case w.tabs.Selected == tabTiers || w.tabs.Selected == tabEndpoints:
+		return w.editorEvent(w.tabs.Selected, e)
+	}
+	return false
 }
 
 const usage = `qm-ui - DemiGlass window onto qm's inventory and delegation log
@@ -436,8 +545,8 @@ func main() {
 	w.init()
 	w.app = ui.New(ui.Config{
 		Title:   "Quartermaster",
-		Size:    ui.Size{W: 900, H: 520},
-		MinSize: ui.Size{W: 480, H: 280},
+		Size:    ui.Size{W: 1200, H: 780},
+		MinSize: ui.Size{W: 1100, H: 560},
 		Root:    w,
 		Hidden:  true,
 

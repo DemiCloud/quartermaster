@@ -18,7 +18,7 @@ func (w *window) menus() []ui.Menu {
 			{Label: "&Install qm hooks...", Disabled: w.tgt.Kind != target.Local, Do: func() { w.confirmHooks("install") }},
 			{Label: "&Uninstall qm hooks...", Disabled: w.tgt.Kind != target.Local, Do: func() { w.confirmHooks("uninstall") }},
 			{Separator: true},
-			{Label: "&Quit", Do: w.app.Quit},
+			{Label: "&Quit", Do: w.quit},
 		}},
 		{Label: "&Edit", Items: w.editMenu()},
 		{Label: "&View", Items: w.viewMenu()},
@@ -30,12 +30,21 @@ func (w *window) menus() []ui.Menu {
 	}
 }
 
-// table is the selected tab's table, or nil on the Policy tab.
-func (w *window) table() *ui.Table {
-	if w.tabs.Selected >= len(w.tables) {
-		return nil
+// quit closes the window, asking first if the ladder has unsaved edits.
+func (w *window) quit() {
+	if w.doc == nil || !w.doc.Dirty {
+		w.app.Quit()
+		return
 	}
-	return &w.tables[w.tabs.Selected]
+	w.app.ConfirmDanger("Quit?", "The ladder has unsaved changes.", "Discard and quit", w.app.Quit)
+}
+
+// table is the selected tab's table, or nil on a page.
+func (w *window) table() *ui.Table {
+	if i := w.tableIdx(); i >= 0 {
+		return &w.tables[i]
+	}
+	return nil
 }
 
 // editMenu offers what can be done to the selected row.
@@ -48,7 +57,7 @@ func (w *window) editMenu() []ui.MenuItem {
 	if len(t.Selected()) == 0 {
 		row = -1
 	}
-	return w.rowMenu(w.tabs.Selected, row)
+	return w.rowMenu(w.tableIdx(), row)
 }
 
 // rowMenu is the menu for a row of tab i (-1 for none): open, enable/disable

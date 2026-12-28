@@ -46,10 +46,10 @@ type Ladder struct {
 	Window       Duration `toml:"window"`
 	SkipWindow   Duration `toml:"skip_window"`
 	ExemptAgents []string `toml:"exempt_agents"`
-	Shadow       bool     `toml:"shadow"`       // log would_deny instead of denying
-	Baseline     string   `toml:"baseline"`     // tier whose price the offloaded work would otherwise have cost; empty disables savings
-	BaselineIn   float64  `toml:"baseline_in"`  // alternative to baseline: USD per million input tokens
-	BaselineOut  float64  `toml:"baseline_out"` // alternative to baseline: USD per million output tokens
+	Shadow       bool     `toml:"shadow,omitempty"`       // log would_deny instead of denying
+	Baseline     string   `toml:"baseline,omitempty"`     // tier whose price the offloaded work would otherwise have cost; empty disables savings
+	BaselineIn   float64  `toml:"baseline_in,omitempty"`  // alternative to baseline: USD per million input tokens
+	BaselineOut  float64  `toml:"baseline_out,omitempty"` // alternative to baseline: USD per million output tokens
 }
 
 // Backend is one configured connection: an instance of a backend class
@@ -59,11 +59,11 @@ type Ladder struct {
 type Backend struct {
 	Name       string `toml:"name"`
 	Class      string `toml:"class"`
-	URL        string `toml:"url"`
-	Model      string `toml:"model"`
-	Credential string `toml:"credential"`
-	Account    string `toml:"account"`
-	PublicOnly bool   `toml:"public_only"`
+	URL        string `toml:"url,omitempty"`
+	Model      string `toml:"model,omitempty"`
+	Credential string `toml:"credential,omitempty"`
+	Account    string `toml:"account,omitempty"`
+	PublicOnly bool   `toml:"public_only,omitempty"`
 }
 
 // Tier is a user-named group of backends. Tiers are tried in file order
@@ -73,12 +73,12 @@ type Backend struct {
 type Tier struct {
 	Name     string   `toml:"name"`
 	Backends []string `toml:"backends"`
-	Spread   string   `toml:"spread"`
-	For      []string `toml:"for"`
-	Required bool     `toml:"required"`
-	Window   Duration `toml:"window"`
-	PriceIn  float64  `toml:"price_in"`  // USD per million input tokens; 0 means free or unpriced
-	PriceOut float64  `toml:"price_out"` // USD per million output tokens
+	Spread   string   `toml:"spread,omitempty"`
+	For      []string `toml:"for,omitempty"`
+	Required bool     `toml:"required,omitempty"`
+	Window   Duration `toml:"window,omitempty"`
+	PriceIn  float64  `toml:"price_in,omitempty"`  // USD per million input tokens; 0 means free or unpriced
+	PriceOut float64  `toml:"price_out,omitempty"` // USD per million output tokens
 }
 
 // Escalation holds retry and dispatch limits.
