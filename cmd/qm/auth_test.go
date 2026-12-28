@@ -31,7 +31,11 @@ func TestAuthSetListRm(t *testing.T) {
 	if code, _, e := runQM(t, secret+"\n", "auth", "set", "gemini"); code != 0 {
 		t.Fatalf("set = %d: %s", code, e)
 	}
+	// With a usable keyring the secret is in the encrypted file beside c.json.
 	fi, err := os.Stat(filepath.Join(dir, "c.json"))
+	if os.IsNotExist(err) {
+		fi, err = os.Stat(filepath.Join(dir, "credentials.enc"))
+	}
 	if err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("store file: %v %v", fi, err)
 	}
