@@ -263,40 +263,49 @@ func CheckpointStop(in Input, s Session) []byte {
 			"First write %s (create the directory; overwrite; under ~40 lines, for a fresh session with no memory of this one) "+
 			"with sections Goal, Done (commit hashes), State (uncommitted, half-done), Next (ordered steps, include the pending "+
 			"question and your recommended answer), Key files, Decisions and gotchas. Then repeat your question to the user "+
-			"and add one line: 'Handoff saved. Type /clear to continue with a lean context; it loads automatically.' "+
+			"and add one line: 'Handoff saved. Type /clear to continue with a lean context; it resumes automatically.'"+
 			"Do nothing else.", ctx/1000, path)})
 }
 
-// HandoffStart is the SessionStart hook (clear|compact): it injects the
-// handoff once. A consumed marker (the handoff's mtime) stops a stale file
-// from being injected again. It never writes in the repo.
+// HandoffStart is the SessionStart hook for compaction: HandoffText as added
+// context. It does not start a turn.
 func HandoffStart(in Input, s Session) []byte {
+	text := HandoffText(in, s)
+	if text == "" {
+		return nil
+	}
+	return mustJSON(map[string]any{"hookSpecificOutput": map[string]any{
+		"hookEventName": "SessionStart", "additionalContext": text,
+	}})
+}
+
+// HandoffText returns the handoff prompt once, else "". A consumed marker (the
+// handoff's mtime) stops a stale file from being used again. It never writes
+// in the repo.
+func HandoffText(in Input, s Session) string {
 	path := s.handoffPath(in.CWD)
 	fi, err := os.Stat(path)
 	if err != nil {
-		return nil
+		return ""
 	}
 	mtime := fi.ModTime().UnixNano()
 	sum := sha1.Sum([]byte(path))
 	mark := filepath.Join(s.StateDir, "checkpoint", "consumed-"+hex.EncodeToString(sum[:])[:16])
 	if b, err := os.ReadFile(mark); err == nil {
 		if n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64); err == nil && n >= mtime {
-			return nil
+			return ""
 		}
 	}
 	text, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		return ""
 	}
 	if os.MkdirAll(filepath.Dir(mark), 0o700) != nil || os.WriteFile(mark, []byte(strconv.FormatInt(mtime, 10)), 0o600) != nil {
-		return nil
+		return ""
 	}
-	return mustJSON(map[string]any{"hookSpecificOutput": map[string]any{
-		"hookEventName": "SessionStart",
-		"additionalContext": "Handoff from the previous context (" + path + "), loaded automatically; /pickup is not needed. " +
-			"Check that its State matches `git status` and `git log --oneline -5`, note any drift, " +
-			"summarize goal/state/next in 3 lines, and continue with the Next step unless the user says otherwise.\n\n" + string(text),
-	}})
+	return "Handoff from the previous context (" + path + "), loaded automatically; /pickup is not needed. " +
+		"Check that its State matches `git status` and `git log --oneline -5`, note any drift, " +
+		"summarize goal/state/next in 3 lines, and continue with the Next step unless the user says otherwise.\n\n" + string(text)
 }
 
 func mustJSON(v any) []byte {

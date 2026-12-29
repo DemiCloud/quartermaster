@@ -42,7 +42,7 @@ Installed hooks:
 - `posttool`: record delegation and token usage
 - `autonomous-start`, `autonomous-stop`: keep working while you are away, until you return
 - `checkpoint-stop`: write a handoff when the context grows large
-- `session-handoff`: inject `.scratch/HANDOFF.md` after `/clear` or compaction
+- `session-handoff`: inject `.scratch/HANDOFF.md` after `/clear` (and resume it) or compaction
 
 Hooks fail open: an internal error exits 0 with no output, so a qm bug never blocks a session.
 Hooks never write inside your repo; state lives in XDG directories.

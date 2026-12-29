@@ -40,7 +40,7 @@ var qmHooks = map[string]struct{ does, long string }{
 	"checkpoint-stop": {"Makes Claude write a handoff at large context",
 		"Before waiting on you with a large context, asks Claude to write its state to a handoff file."},
 	"session-handoff": {"Restores the handoff after clear or compact",
-		"At the start of a cleared or compacted session, gives Claude .scratch/HANDOFF.md once."},
+		"At the start of a cleared or compacted session, gives Claude .scratch/HANDOFF.md once. After /clear (--wake) Claude resumes it without waiting for you."},
 }
 
 // eventWhen says when Claude Code fires a hook event.

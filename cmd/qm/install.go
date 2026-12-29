@@ -40,7 +40,8 @@ func installOps(bin string) []install.Op {
 		{Event: "Stop", Command: bin + " hook autonomous-stop"},
 		{Event: "Stop", Command: bin + " hook checkpoint-stop"},
 		{Event: "Stop", Command: bin + " hook go-check"},
-		{Event: "SessionStart", Matcher: "clear|compact", Command: bin + " hook session-handoff"},
+		{Event: "SessionStart", Matcher: "clear", Command: bin + " hook session-handoff --wake", Wake: true},
+		{Event: "SessionStart", Matcher: "compact", Command: bin + " hook session-handoff"},
 	}
 }
 

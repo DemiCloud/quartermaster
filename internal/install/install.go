@@ -18,6 +18,9 @@ import (
 // Op is one hook to add.
 type Op struct {
 	Event, Matcher, Command string
+	// Wake runs the hook async with asyncRewake: exit 2 starts a turn, even
+	// in an idle session.
+	Wake bool
 }
 
 // Entry records one installed hook.
@@ -182,6 +185,10 @@ func Install(settingsPath, stateDir string, ops []Op, now time.Time, dry bool) (
 			return nil, fmt.Errorf("%s/%q: %s is already present and not owned by qm", op.Event, op.Matcher, op.Command)
 		}
 		h := hookNode(op.Command)
+		if op.Wake {
+			h.Set("async", &Node{Kind: Scalar, Raw: "true"})
+			h.Set("asyncRewake", &Node{Kind: Scalar, Raw: "true"})
+		}
 		e.Index = len(hl.Items)
 		hl.Items = append(hl.Items, h)
 		res.Changes = append(res.Changes, fmt.Sprintf("add %s (%s %q)", op.Command, op.Event, op.Matcher))

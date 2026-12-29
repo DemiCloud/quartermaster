@@ -34,7 +34,7 @@ commands:
   hook checkpoint-stop   Stop: write a handoff at large context (stdin JSON)
   hook go-fmt            PostToolUse: gofmt the edited .go file (stdin JSON)
   hook go-check          Stop: vet, lint, test changed Go packages (stdin JSON)
-  hook session-handoff   SessionStart: inject .scratch/HANDOFF.md (stdin JSON)
+  hook session-handoff   SessionStart: inject .scratch/HANDOFF.md; --wake resumes it (stdin JSON)
   rules list|add|edit  manage per-language rules
   lint context         check CLAUDE.md/AGENTS.md size and duplicate lines
   delegate             run stdin prompt down the tier ladder
@@ -200,6 +200,14 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 	case "checkpoint-stop":
 		out.Write(hook.CheckpointStop(inp, sessionConfig()))
 	case "session-handoff":
+		if len(args) > 1 && args[1] == "--wake" {
+			// asyncRewake: exit 2 starts a turn with this output.
+			if t := hook.HandoffText(inp, sessionConfig()); t != "" {
+				io.WriteString(out, t)
+				return 2
+			}
+			return 0
+		}
 		out.Write(hook.HandoffStart(inp, sessionConfig()))
 	case "go-fmt":
 		hook.GoFmt(inp)

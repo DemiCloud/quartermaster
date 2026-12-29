@@ -258,6 +258,16 @@ func TestHandoffStart(t *testing.T) {
 	if HandoffStart(in, s) == nil {
 		t.Error("updated handoff not injected")
 	}
+	latest := later.Add(time.Hour)
+	if err := os.Chtimes(h, latest, latest); err != nil {
+		t.Fatal(err)
+	}
+	if got := HandoffText(in, s); !strings.HasPrefix(got, "Handoff from") || !strings.HasSuffix(got, "Goal: ship") {
+		t.Errorf("text %q", got)
+	}
+	if HandoffText(in, s) != "" {
+		t.Error("consumed handoff returned twice")
+	}
 	if _, err := os.Stat(filepath.Join(cwd, ".scratch", "consumed")); err == nil {
 		t.Error("wrote into repo")
 	}
