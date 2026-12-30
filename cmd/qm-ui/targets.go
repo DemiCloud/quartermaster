@@ -77,7 +77,7 @@ func (w *window) selectTarget(t target.Target) {
 		w.connect(t)
 		return
 	}
-	w.app.ConfirmDanger("Discard changes?", "The ladder of "+w.tgt.Name+" has unsaved edits.", "Discard", func() {
+	w.app.ConfirmDanger("Discard changes?", "The ladder of "+w.tgt.Name+" has a change that is not saved.", "Discard", func() {
 		w.doc.Dirty = false
 		w.connect(t)
 	})

@@ -35,7 +35,7 @@ func (w *window) quit() {
 		w.app.Quit()
 		return
 	}
-	w.app.ConfirmDanger("Quit?", "The ladder has unsaved changes.", "Discard and quit", w.app.Quit)
+	w.app.ConfirmDanger("Quit?", "A ladder change is not saved.", "Discard and quit", w.app.Quit)
 }
 
 // table is the selected tab's table, or nil on a page.

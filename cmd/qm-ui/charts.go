@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"time"
 
 	"github.com/DemiCloud/DemiGlass/ui"
@@ -50,13 +51,20 @@ var (
 // charts are the Overview's bar charts, kept between frames.
 type charts struct {
 	daily, results, tokens, outcomes, sups ui.BarChart
+
+	zoom  ui.BarChart // one day of daily, a bar per thing called
+	day   string      // the zoomed day's date; empty when not zoomed
+	ev    []dlog.Event
+	order []string
+	now   time.Time
 }
 
 // initCharts sets up what does not change with the log.
 func (w *window) initCharts() {
 	deleg, sup, outcome := front+len(kinds), front+len(kinds)+1, front+len(kinds)+2
 	ch := &w.charts
-	ch.daily = ui.BarChart{Solid: true, Stacked: true, Columns: true, OnClick: func(int, int) { w.show(deleg) }}
+	ch.daily = ui.BarChart{Solid: true, Stacked: true, Columns: true, OnClick: func(i, _ int) { ch.zoomTo(firstDay(ch.now).AddDate(0, 0, i).Format(time.DateOnly)) }}
+	ch.zoom = ui.BarChart{Solid: true, Stacked: true, OnClick: func(int, int) { w.show(deleg) }}
 	ch.results = ui.BarChart{Solid: true, Stacked: true, OnClick: func(int, int) { w.show(deleg) }}
 	ch.tokens = ui.BarChart{Solid: true, OnClick: func(int, int) { w.show(deleg) }}
 	ch.outcomes = ui.BarChart{Solid: true, OnClick: func(int, int) { w.show(outcome) }}
@@ -64,8 +72,10 @@ func (w *window) initCharts() {
 }
 
 // set fills the charts from the tier and supervisor totals and the events.
-func (ch *charts) set(tiers []tierRow, sups []supRow, ev []dlog.Event, now time.Time) {
+func (ch *charts) set(tiers []tierRow, order []string, sups []supRow, ev []dlog.Event, now time.Time) {
 	labels, byTier := dailyCalls(ev, now)
+	ch.ev, ch.order, ch.now = ev, order, now
+	ch.zoomTo(ch.day)
 	ch.daily.Categories, ch.daily.Series = labels, nil
 	var names []string
 	var ok, failed, skipped, in, out []float64
@@ -77,7 +87,7 @@ func (ch *charts) set(tiers []tierRow, sups []supRow, ev []dlog.Event, now time.
 		in = append(in, float64(r.Tin))
 		out = append(out, float64(r.Tout))
 		if v := byTier[r.Tier]; v != nil {
-			ch.daily.Series = append(ch.daily.Series, ui.ChartSeries{Name: r.Tier, Values: v})
+			ch.daily.Series = append(ch.daily.Series, ui.ChartSeries{Name: r.Tier, Values: v, Color: stepColor(slices.Index(order, r.Tier))})
 		}
 	}
 	ch.results.Categories = names
@@ -106,6 +116,23 @@ func (ch *charts) set(tiers []tierRow, sups []supRow, ev []dlog.Event, now time.
 	ch.outcomes.Series = []ui.ChartSeries{{Name: "Runs", Values: total[:]}}
 }
 
+// zoomTo shows one day by itself; "" goes back to all of them, as does a day
+// that has left the charted period.
+func (ch *charts) zoomTo(date string) {
+	ch.day = ""
+	for i := range days {
+		if firstDay(ch.now).AddDate(0, 0, i).Format(time.DateOnly) != date {
+			continue
+		}
+		labels, ok, failed := dayItems(ch.ev, ch.order, i, ch.now)
+		if len(labels) > 0 {
+			ch.day, ch.zoom.Categories = date, labels
+			ch.zoom.Series = []ui.ChartSeries{{Name: "Succeeded", Values: ok, Color: green}, {Name: "Failed", Values: failed, Color: red}}
+		}
+		return
+	}
+}
+
 // empty reports whether a chart has nothing but zeros.
 func empty(b *ui.BarChart) bool {
 	for _, s := range b.Series {
@@ -120,7 +147,7 @@ func empty(b *ui.BarChart) bool {
 
 // event passes e to the charts, which are clickable.
 func (ch *charts) event(e ui.Event) bool {
-	for _, b := range []*ui.BarChart{&ch.daily, &ch.results, &ch.tokens, &ch.outcomes, &ch.sups} {
+	for _, b := range []*ui.BarChart{&ch.daily, &ch.zoom, &ch.results, &ch.tokens, &ch.outcomes, &ch.sups} {
 		if b.Event(e) {
 			return true
 		}

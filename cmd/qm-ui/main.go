@@ -88,7 +88,9 @@ type window struct {
 	items           []inventory.Item
 	rows            [][][4]string
 	rowItems        [][]inventory.Item // the item behind each row of rows
-	tiers           []tierRow
+	tiers           []tierRow          // by the name logged, for History
+	steps           []tierRow          // by ladder step, for the Overview
+	ev              []dlog.Event
 	sups            []supRow
 	outcomes        []outcomeRow
 	reworks         []reworkRow
@@ -107,6 +109,7 @@ type window struct {
 	findings        []install.Finding
 	doc             *ladderDoc // nil when ladder.toml does not load
 	docErr          string
+	saveErr         string // why the last edit is not on disk
 	ed              editors
 	scroll          ui.ScrollView // the Overview page
 }
@@ -401,7 +404,8 @@ func (w *window) apply(s scanned) {
 	w.reworks = reworkRows(s.ev)
 	w.coverage = coverage(s.ev)
 	w.loaded = time.Now()
-	w.charts.set(w.tiers, w.sups, s.ev, w.loaded)
+	w.ev = s.ev
+	w.regroup()
 	for i := len(kinds); i < len(w.tables); i++ {
 		w.tables[i].Refresh()
 	}

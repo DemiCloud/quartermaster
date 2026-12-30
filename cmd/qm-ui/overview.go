@@ -38,7 +38,7 @@ func (w *window) attention() []string {
 		out = append(out, "Ladder: "+w.docErr)
 	}
 	if w.doc != nil && w.doc.Dirty {
-		out = append(out, "The ladder has unsaved changes (Delegation Ladder tab).")
+		out = append(out, "The ladder is not saved: "+w.saveErr)
 	}
 	if len(w.findings) == 0 {
 		out = append(out, "qm has not installed its hooks here (File > Install qm hooks).")
@@ -48,7 +48,7 @@ func (w *window) attention() []string {
 			out = append(out, fmt.Sprintf("qm hook %s (%s) is %s in settings.json.", f.Entry.Event, f.Entry.Command, f.Status))
 		}
 	}
-	for _, r := range w.tiers {
+	for _, r := range w.steps {
 		if r.Calls > 0 && r.Failures == r.Calls {
 			out = append(out, fmt.Sprintf("Every one of the %d calls to %s failed.", r.Calls, r.Tier))
 		}
@@ -136,7 +136,7 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 			}
 		})
 	}
-	c.Text("Delegation ladder: work starts at step 1 and moves right when a step fails", x, y, 13, true, c.Theme().Muted)
+	c.Text("Delegation ladder", x, y, 13, true, c.Theme().Muted)
 	bw := c.Cols(104, 14)
 	c.Button("Edit ladder", x+width-bw, y-c.Rows(4, 0), 0, sel(tabTiers))
 	y += c.RowHeight() + c.Rows(4, 0)
@@ -148,13 +148,20 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 	}
 
 	ch := &w.charts
-	y += chart("Delegation calls per day, by tier", "Nothing has been delegated in the last 14 days.", x, y, width, c.Rows(190, 10), &ch.daily)
+	if ch.day == "" {
+		y += chart("Delegation calls per day, by ladder step (click a day to zoom in)", "Nothing has been delegated in the last 14 days.", x, y, width, c.Rows(190, 10), &ch.daily)
+	} else {
+		bw := c.Cols(120, 16)
+		c.Button("All 14 days", x+width-bw, y, 0, func() { ch.zoomTo("") })
+		y += c.RowHeight() + c.Rows(8, 0)
+		y += chart("Calls on "+ch.day, "", x, y, width, flat(&ch.zoom), &ch.zoom)
+	}
 
 	half := (width - gap) / 2
 	right := x + half + gap
 	ly, ry := y, y
-	ly += chart("Results by tier", "No calls yet.", x, ly, half, flat(&ch.results), &ch.results)
-	ry += chart("Tokens by tier", "No tokens recorded yet.", right, ry, half, flat(&ch.tokens), &ch.tokens)
+	ly += chart("Results by ladder step", "No calls yet.", x, ly, half, flat(&ch.results), &ch.results)
+	ry += chart("Tokens by ladder step", "No tokens recorded yet.", right, ry, half, flat(&ch.tokens), &ch.tokens)
 	ly += chart("What became of the work", "No delegation runs yet.", x, ly, half, flat(&ch.outcomes), &ch.outcomes)
 	ry += chart("Outcomes by supervisor", "No delegation runs yet.", right, ry, half, flat(&ch.sups), &ch.sups)
 

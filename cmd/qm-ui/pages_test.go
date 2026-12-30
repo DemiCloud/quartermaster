@@ -123,7 +123,7 @@ func TestPages(t *testing.T) {
 	}
 	shot("tier-added")
 
-	// The lists: Alt+Up reorders, the trash can removes (tiers ask first).
+	// The lists: Alt+Up reorders, the X removes (tiers ask first).
 	row := fmt.Sprintf("%d. extra  (no endpoint)", n+1)
 	if err := s.ClickText(row); err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestPages(t *testing.T) {
 	}
 	s.Frame()
 	if len(w.doc.P.Tiers[0].Backends) != before-1 {
-		t.Fatalf("trash can must take the endpoint out of the tier: %+v", w.doc.P.Tiers[0])
+		t.Fatalf("the X must take the endpoint out of the tier: %+v", w.doc.P.Tiers[0])
 	}
 
 	// The same for the Config tab.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -28,22 +29,36 @@ func (w *window) initEditors() {
 	e.required.OnChange = func(on bool) {
 		if t := w.selTier(); t >= 0 {
 			w.doc.P.Tiers[t].Required, w.doc.Dirty = on, true
+			w.commit()
 		}
 	}
 	e.tiers.OnChange = func(int) { e.members.Selected = -1 }
 	e.tiers.OnActivate = w.renameTier
+	e.tiers.OnEdit = w.renameTier
 	e.tiers.OnRemove = w.removeTier
-	e.tiers.OnMove = func(from, to int) { w.doc.moveTier(from, to) }
+	e.tiers.OnMove = func(from, to int) {
+		w.doc.moveTier(from, to)
+		w.commit()
+	}
 	e.members.Selected = -1
 	e.members.OnMove = func(from, to int) {
 		if t := w.selTier(); t >= 0 {
 			w.doc.moveBackend(t, from, to)
+			w.commit()
+		}
+	}
+	e.members.OnEdit = func(i int) {
+		if t := w.selTier(); t >= 0 && i < len(w.doc.P.Tiers[t].Backends) {
+			if k := w.doc.backendIndex(w.doc.P.Tiers[t].Backends[i]); k >= 0 {
+				w.editEndpoint(k, "")
+			}
 		}
 	}
 	e.members.OnRemove = func(i int) {
 		if t := w.selTier(); t >= 0 && i < len(w.doc.P.Tiers[t].Backends) {
 			w.doc.unassign(t, w.doc.P.Tiers[t].Backends[i])
 			e.members.Selected = -1
+			w.commit()
 		}
 	}
 	e.spread.Items = []string{"in order (first that works)", "least used today", "round robin"}
@@ -54,6 +69,7 @@ func (w *window) initEditors() {
 				s = ""
 			}
 			w.doc.P.Tiers[t].Spread, w.doc.Dirty = s, true
+			w.commit()
 		}
 	}
 	e.assign.Placeholder = "Choose an endpoint"
@@ -90,7 +106,7 @@ func (w *window) setDoc(d *ladderDoc, problem string) {
 	if w.doc != nil && w.doc.Dirty {
 		return
 	}
-	w.doc, w.docErr = d, problem
+	w.doc, w.docErr, w.saveErr = d, problem, ""
 	w.ed.endpoints.Refresh()
 }
 
@@ -101,15 +117,23 @@ func (w *window) selTier() int {
 	return w.ed.tiers.Selected
 }
 
-func (w *window) saveDoc() {
+// commit writes the ladder right after an edit. A ladder that is not valid yet,
+// such as one with a new empty tier, stays a draft until it is.
+func (w *window) commit() {
 	if w.doc == nil || !w.doc.Dirty {
 		return
 	}
-	if err := w.doc.save(w.tgt.State, time.Now()); err != nil {
-		w.app.Alert("Cannot save the ladder", err.Error())
+	w.saveErr = ""
+	switch err := w.doc.save(w.tgt.State, time.Now()); {
+	case errors.Is(err, errChanged):
+		w.revertDoc()
+		w.app.Alert("Ladder reloaded", err.Error()+". Make your change again.")
 		return
+	case err != nil:
+		w.saveErr = err.Error()
 	}
-	w.app.Toast("Saved " + w.doc.Path)
+	w.stale = w.scanning // a scan already running read the old file
+	w.regroup()
 }
 
 func (w *window) revertDoc() {
@@ -158,17 +182,13 @@ func (w *window) editorHeader(c *ui.Canvas, r ui.Rect, about string) (rest ui.Re
 		return r, false
 	}
 	y = text(c, about, x, y, width, th.Muted) + c.Rows(6, 0)
-	var save, revert func()
-	note, col := "File: "+w.doc.Path, th.Faint
 	if w.doc.Dirty {
-		save, revert = w.saveDoc, w.revertDoc
-		note, col = "Unsaved changes", th.Accent
+		bx := x + c.Button("Discard changes", x, y, 0, w.revertDoc) + c.Cols(16, 2)
+		c.Text(c.Ellipsize("Not saved: "+w.saveErr, r.X+r.W-pad-bx, 13, false), bx, y+c.Rows(6, 0), 13, false, th.Error)
+		y += rh + c.Rows(6, 0)
+	} else {
+		y = text(c, "Changes are saved as you make them, to "+w.doc.Path, x, y, width, th.Faint) + c.Rows(6, 0)
 	}
-	bx := x
-	bx += c.Button("Save (Ctrl+S)", bx, y, ui.ButtonAccent, save) + c.Cols(8, 1)
-	bx += c.Button("Revert", bx, y, 0, revert) + c.Cols(16, 2)
-	c.Text(c.Ellipsize(note, r.X+r.W-pad-bx, 13, false), bx, y+c.Rows(6, 0), 13, false, col)
-	y += rh + c.Rows(6, 0)
 	return ui.Rect{X: x, Y: y, W: width, H: r.Y + r.H - y - pad}, true
 }
 
@@ -212,7 +232,7 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 	c.Text("Endpoints in this tier", x, y, 14, true, th.Text)
 	y += rh
 	if len(tier.Backends) == 0 {
-		y = text(c, "None yet. Assign at least one, or the ladder cannot be saved.", x, y, width, th.Error) + c.Rows(6, 0)
+		y = text(c, "None yet. Assign at least one, or the ladder is not saved.", x, y, width, th.Error) + c.Rows(6, 0)
 	}
 	e.members.Items = e.members.Items[:0]
 	for _, name := range tier.Backends {
@@ -245,6 +265,7 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 	if s := e.assign.Selected; s >= 0 && s < len(free) {
 		add = func() {
 			w.doc.assign(t, free[s])
+			w.commit()
 			e.assign.Selected = -1
 		}
 	}
@@ -276,6 +297,7 @@ func (w *window) addTier() {
 			return err
 		}
 		w.ed.tiers.Selected = len(w.doc.P.Tiers) - 1
+		w.commit()
 		return nil
 	})
 }
@@ -286,7 +308,11 @@ func (w *window) renameTier(i int) {
 		if i >= len(w.doc.P.Tiers) {
 			return nil
 		}
-		return w.doc.renameTier(i, name)
+		if err := w.doc.renameTier(i, name); err != nil {
+			return err
+		}
+		w.commit()
+		return nil
 	})
 }
 
@@ -295,6 +321,7 @@ func (w *window) removeTier(i int) {
 	w.app.ConfirmDanger("Remove tier", "Remove tier \""+name+"\" from the ladder? Its endpoints stay defined.", "Remove", func() {
 		if j := w.doc.tierIndex(name); j >= 0 {
 			w.doc.removeTier(j)
+			w.commit()
 		}
 	})
 }
@@ -308,6 +335,7 @@ func (w *window) removeEndpoint(i int) {
 	w.app.ConfirmDanger("Remove endpoint", msg, "Remove", func() {
 		if j := w.doc.backendIndex(name); j >= 0 {
 			w.doc.removeBackend(j)
+			w.commit()
 			w.ed.endpoints.Refresh()
 		}
 	})
@@ -422,6 +450,7 @@ func (w *window) editEndpoint(i int, into string) {
 			if t := w.doc.tierIndex(into); t >= 0 {
 				w.doc.assign(t, strings.TrimSpace(nb.Name))
 			}
+			w.commit()
 			w.ed.endpoints.Refresh()
 			w.app.Post(d.Close)
 		}},
@@ -447,10 +476,6 @@ func (w *window) drawEndpoints(c *ui.Canvas, r ui.Rect) {
 
 // editorEvent routes input on the Tiers (tab 1) and Endpoints pages.
 func (w *window) editorEvent(tab int, e ui.Event) bool {
-	if e.Kind == ui.EventKey && e.Ctrl && e.Key == ui.KeyS {
-		w.saveDoc()
-		return true
-	}
 	if w.doc == nil {
 		return false
 	}

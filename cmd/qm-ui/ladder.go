@@ -68,6 +68,9 @@ func (d *ladderDoc) save(stateDir string, now time.Time) error {
 	return nil
 }
 
+// errChanged means the file is not the one that was read.
+var errChanged = errors.New("changed outside this window")
+
 // writeChecked replaces path with data, after checking that the file still
 // holds orig (nil: still absent) and copying it to stateDir/backups.
 func writeChecked(path string, orig, data []byte, stateDir string, now time.Time) error {
@@ -76,13 +79,13 @@ func writeChecked(path string, orig, data []byte, stateDir string, now time.Time
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		if orig != nil {
-			return fmt.Errorf("%s was removed since it was opened", path)
+			return fmt.Errorf("%s was removed: %w", path, errChanged)
 		}
 	case err != nil:
 		return err
 	default:
 		if orig == nil || !bytes.Equal(cur, orig) {
-			return fmt.Errorf("%s changed on disk since it was opened; reload first", path)
+			return fmt.Errorf("%s: %w", path, errChanged)
 		}
 		if fi, err := os.Stat(path); err == nil {
 			mode = fi.Mode().Perm()

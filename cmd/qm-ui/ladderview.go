@@ -16,8 +16,9 @@ var (
 // stage is one tier as the Overview shows it.
 type stage struct {
 	name      string
-	cost      string // "Free", "Uses Claude quota" or a mix
-	color     ui.RGBA
+	cost      string  // "Free", "Uses Claude quota" or a mix
+	color     ui.RGBA // of the cost
+	tag       ui.RGBA // of the step, as in the daily chart
 	endpoints []stageEndpoint
 	required  bool
 	ok        int
@@ -33,8 +34,8 @@ func (w *window) stages() []stage {
 	}
 	p := w.doc.P
 	var out []stage
-	for _, t := range p.Tiers {
-		s := stage{name: t.Name, required: t.Required, cost: "Free", color: costFree}
+	for i, t := range p.Tiers {
+		s := stage{tag: stepColor(i), name: t.Name, required: t.Required, cost: "Free", color: costFree}
 		switch w.paidBy(t.Name) {
 		case "yes":
 			s.cost, s.color = "Uses Claude quota", costClaude
@@ -48,7 +49,7 @@ func (w *window) stages() []stage {
 			}
 			s.endpoints = append(s.endpoints, e)
 		}
-		for _, r := range w.tiers {
+		for _, r := range w.steps {
 			if r.Tier == t.Name {
 				s.ok, s.failed = r.Calls-r.Failures, r.Failures
 			}
@@ -85,7 +86,7 @@ func drawLadder(c *ui.Canvas, stages []stage, x, y, width int32) int32 {
 			c.Text("→", cx-arrow+(arrow-c.TextWidth("→", 13, true))/2, cy+h/2-lh/2, 13, true, th.Muted)
 		}
 		c.Fill(ui.Rect{X: cx, Y: cy, W: cw, H: h}, th.Surface)
-		c.Fill(ui.Rect{X: cx, Y: cy, W: cw, H: strip}, s.color)
+		c.Fill(ui.Rect{X: cx, Y: cy, W: cw, H: strip}, s.tag)
 		in := cw - 2*pad
 		ty := cy + strip + pad
 		line := func(text string, bold bool, col ui.RGBA) {
