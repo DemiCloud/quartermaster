@@ -41,9 +41,9 @@ func dailyCalls(ev []dlog.Event, now time.Time) (labels []string, byTier map[str
 }
 
 var (
-	green = ui.RGBA{R: 76, G: 168, B: 100, A: 255}
+	green = ui.RGBA{R: 120, G: 210, B: 150, A: 255} // light, to stay apart from red when colour-blind
 	amber = ui.RGBA{R: 224, G: 142, B: 52, A: 255}
-	red   = ui.RGBA{R: 214, G: 84, B: 84, A: 255}
+	red   = ui.RGBA{R: 190, G: 68, B: 72, A: 255}
 	grey  = ui.RGBA{R: 128, G: 128, B: 136, A: 255}
 )
 
@@ -56,11 +56,11 @@ type charts struct {
 func (w *window) initCharts() {
 	deleg, sup, outcome := front+len(kinds), front+len(kinds)+1, front+len(kinds)+2
 	ch := &w.charts
-	ch.daily = ui.BarChart{Stacked: true, Columns: true, OnClick: func(int, int) { w.show(deleg) }}
-	ch.results = ui.BarChart{Stacked: true, OnClick: func(int, int) { w.show(deleg) }}
-	ch.tokens = ui.BarChart{OnClick: func(int, int) { w.show(deleg) }}
-	ch.outcomes = ui.BarChart{OnClick: func(int, int) { w.show(outcome) }}
-	ch.sups = ui.BarChart{Stacked: true, OnClick: func(int, int) { w.show(sup) }}
+	ch.daily = ui.BarChart{Solid: true, Stacked: true, Columns: true, OnClick: func(int, int) { w.show(deleg) }}
+	ch.results = ui.BarChart{Solid: true, Stacked: true, OnClick: func(int, int) { w.show(deleg) }}
+	ch.tokens = ui.BarChart{Solid: true, OnClick: func(int, int) { w.show(deleg) }}
+	ch.outcomes = ui.BarChart{Solid: true, OnClick: func(int, int) { w.show(outcome) }}
+	ch.sups = ui.BarChart{Solid: true, Stacked: true, OnClick: func(int, int) { w.show(sup) }}
 }
 
 // set fills the charts from the tier and supervisor totals and the events.
