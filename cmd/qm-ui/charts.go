@@ -50,7 +50,7 @@ var (
 
 // charts are the Overview's bar charts, kept between frames.
 type charts struct {
-	daily, results, tokens, outcomes, sups ui.BarChart
+	daily, results, tokens, outcomes, sups, denials ui.BarChart
 
 	zoom  ui.BarChart // one day of daily, for its dialog
 	ev    []dlog.Event
@@ -67,6 +67,7 @@ func (w *window) initCharts() {
 	ch.tokens = ui.BarChart{Solid: true}
 	ch.outcomes = ui.BarChart{Solid: true}
 	ch.sups = ui.BarChart{Solid: true, Stacked: true}
+	ch.denials = ui.BarChart{Solid: true, Stacked: true}
 }
 
 // set fills the charts from the tier and supervisor totals and the events.
@@ -92,6 +93,8 @@ func (ch *charts) set(tiers []tierRow, order []string, sups []supRow, ev []dlog.
 	ch.tokens.Categories = names
 	ch.tokens.Series = []ui.ChartSeries{{Name: "Read", Values: in}, {Name: "Written", Values: out, Color: amber}}
 
+	ch.denials.Categories, ch.denials.Series = denials(ev, now)
+
 	var who []string
 	var acc, rew, rej, none []float64
 	var total [4]float64
@@ -111,6 +114,38 @@ func (ch *charts) set(tiers []tierRow, order []string, sups []supRow, ev []dlog.
 	ch.sups.Series = []ui.ChartSeries{{Name: "Accepted", Values: acc, Color: green}, {Name: "Reworked", Values: rew, Color: amber}, {Name: "Rejected", Values: rej, Color: red}, {Name: "Unrated", Values: none, Color: grey}}
 	ch.outcomes.Categories = []string{"Accepted", "Reworked", "Rejected", "Unrated"}
 	ch.outcomes.Series = []ui.ChartSeries{{Name: "Runs", Values: total[:]}}
+}
+
+// denials counts the charted period's auto mode denials by reason label, with
+// one series per tool.
+func denials(ev []dlog.Event, now time.Time) (labels []string, series []ui.ChartSeries) {
+	since := firstDay(now).Unix()
+	var in []dlog.Event
+	var tools []string
+	for _, e := range ev {
+		if e.Verdict != dlog.AutoDenied || e.TS < since {
+			continue
+		}
+		in = append(in, e)
+		if !slices.Contains(labels, e.Rule) {
+			labels = append(labels, e.Rule)
+		}
+		if !slices.Contains(tools, e.Tool) {
+			tools = append(tools, e.Tool)
+		}
+	}
+	slices.Sort(labels)
+	slices.Sort(tools)
+	for i, t := range tools {
+		s := ui.ChartSeries{Name: t, Values: make([]float64, len(labels)), Color: stepColor(i)}
+		for _, e := range in {
+			if e.Tool == t {
+				s.Values[slices.Index(labels, e.Rule)]++
+			}
+		}
+		series = append(series, s)
+	}
+	return labels, series
 }
 
 // openDay shows day i of the charted period by itself, in a dialog over the
@@ -152,7 +187,7 @@ func empty(b *ui.BarChart) bool {
 
 // event passes e to the charts, which are clickable.
 func (ch *charts) event(e ui.Event) bool {
-	for _, b := range []*ui.BarChart{&ch.daily, &ch.results, &ch.tokens, &ch.outcomes, &ch.sups} {
+	for _, b := range []*ui.BarChart{&ch.daily, &ch.results, &ch.tokens, &ch.outcomes, &ch.sups, &ch.denials} {
 		if b.Event(e) {
 			return true
 		}

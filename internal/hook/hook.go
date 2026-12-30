@@ -19,6 +19,7 @@ type Input struct {
 	StopHookActive       bool   `json:"stop_hook_active"`
 	LastAssistantMessage string `json:"last_assistant_message"`
 	TranscriptPath       string `json:"transcript_path"`
+	Reason               string `json:"reason"` // PermissionDenied only
 }
 
 // Command returns tool_input.command, or "" if absent.

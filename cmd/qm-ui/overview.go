@@ -160,6 +160,10 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 	ly += chart("What became of the work", "No delegation runs yet.", x, ly, half, flat(&ch.outcomes), &ch.outcomes)
 	ry += chart("Outcomes by supervisor", "No delegation runs yet.", right, ry, half, flat(&ch.sups), &ch.sups)
 	y = max(ly, ry)
+	if !empty(&ch.denials) {
+		section("Auto mode", "Tool calls Claude Code's auto mode denied, by reason and tool, last 14 days.")
+		y += chart("Blocked calls", "", x, y, width, flat(&ch.denials), &ch.denials)
+	}
 	// Switched-on configuration, one quiet line below the delegation figures.
 	bx := x
 	for _, k := range []struct{ name, kind string }{{"Hooks", inventory.Hook}, {"Plugins", inventory.Plugin}, {"Skills", inventory.Skill}} {

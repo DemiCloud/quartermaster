@@ -62,6 +62,9 @@ func TestPages(t *testing.T) {
 {"ts":%[1]d,"tier":"local","ok":false,"id":"b","sup":"opus"}
 {"ts":%[1]d,"tier":"claude-sub","tin":5000,"tout":800,"id":"c"}
 {"ts":%[1]d,"id":"a","outcome":"accepted"}
+{"ts":%[1]d,"hook":"permission-denied","verdict":"auto_denied","rule":"Destructive or Unwanted Actions","tool":"Bash"}
+{"ts":%[1]d,"hook":"permission-denied","verdict":"auto_denied","rule":"Destructive or Unwanted Actions","tool":"Edit"}
+{"ts":%[1]d,"hook":"permission-denied","verdict":"auto_denied","rule":"no verdict","tool":"Bash"}
 `, now))
 	for k, v := range map[string]string{
 		"QM_CLAUDE_DIR": claude, "QM_POLICY": d + "/ladder.toml", "QM_LOG": d + "/log.jsonl",

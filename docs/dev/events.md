@@ -18,6 +18,7 @@ A delegation run has one `id`, shared by every event it produces. Events of a ru
 | method | on an outcome: `method` = explicit for every report made through `qm outcome` or MCP; `inferred` is reserved and nothing writes it yet. Inferred is the weakest signal and must be labeled wherever shown | shipped (explicit only) |
 | agent_id | `agent_id` on claude-sub rows: Claude Code's id for the subagent run, taken from `tool_response.agentId`; present only for async spawns | shipped |
 | hook | `hook`, `verdict`, `rule`; no `id` | shipped |
+| auto mode denial | hook event with `hook=permission-denied`, `verdict=auto_denied`: `tool` (name), `rule` (the reason's `[label]`, else `no verdict` or `other`), `agent`, `agent_id`. Never the tool input or the reason's free text; no delegation `id`. Shown apart from qm's own hook verdicts | shipped |
 | rework signal | hook event with `verdict=rework`, `rule=same-path`: the main session edited a path a subagent edited within 10m. `agent_id` names the reworked subagent; no delegation `id`. Shown in `qm stats` as one labeled inferred line, joined to claude-sub rows by `agent_id`, not in the hook table | shipped |
 
 Escalation within a run is flat: later attempts share the `id`. There is no `parent_id`; add one only

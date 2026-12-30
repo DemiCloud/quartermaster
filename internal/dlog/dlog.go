@@ -35,19 +35,21 @@ type Event struct {
 	Verified  *bool   `json:"verified,omitempty"` // outcome events: the check command exited 0, as run by qm
 	CheckBy   string  `json:"check_by,omitempty"` // who wrote the check: preexisting, supervisor or worker
 	Method    string  `json:"method,omitempty"`   // outcome events: how it was judged, explicit or inferred
+	Tool      string  `json:"tool,omitempty"`     // tool name, on auto_denied events; never its input
 	Hook      string  `json:"hook,omitempty"`     // hook name (pretool-bash, ...); set only on hook events
-	Verdict   string  `json:"verdict,omitempty"`  // deny, bypass or error; set only on hook events
+	Verdict   string  `json:"verdict,omitempty"`  // deny, bypass, error, ...; set only on hook events
 	Rule      string  `json:"rule,omitempty"`     // rule that denied or would have denied; hook events only
 	Err       string  `json:"err,omitempty"`      // short error text for verdict error; never tool input
 }
 
 // Hook verdicts. Plain allows are not logged: they are the overwhelming majority.
 const (
-	Deny   = "deny"
-	Error  = "error"
-	Would  = "would_deny" // shadow mode: the hook would have denied but let the call through
-	Bypass = "bypass"     // allowed only via an escape hatch: builtin-insufficient comment, ladder-ack, skip marker
-	Rework = "rework"     // inferred, weak: the main session re-edited a path a subagent edited minutes before
+	Deny       = "deny"
+	Error      = "error"
+	Would      = "would_deny"  // shadow mode: the hook would have denied but let the call through
+	Bypass     = "bypass"      // allowed only via an escape hatch: builtin-insufficient comment, ladder-ack, skip marker
+	AutoDenied = "auto_denied" // Claude Code auto mode denied a tool call; Rule is the reason label
+	Rework     = "rework"      // inferred, weak: the main session re-edited a path a subagent edited minutes before
 )
 
 // Outcomes a caller may report for a delegation.

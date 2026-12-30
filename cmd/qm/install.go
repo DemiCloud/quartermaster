@@ -36,6 +36,7 @@ func installOps(bin string) []install.Op {
 		{Event: "PreToolUse", Matcher: "Read|Edit|Write", Command: bin + " hook pretool-file"},
 		{Event: "PostToolUse", Matcher: "Agent|Bash", Command: bin + " hook posttool"},
 		{Event: "PostToolUse", Matcher: "Edit|Write", Command: bin + " hook go-fmt"},
+		{Event: "PermissionDenied", Command: bin + " hook permission-denied"},
 		{Event: "UserPromptSubmit", Command: bin + " hook autonomous-start"},
 		{Event: "Stop", Command: bin + " hook autonomous-stop"},
 		{Event: "Stop", Command: bin + " hook checkpoint-stop"},

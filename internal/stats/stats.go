@@ -93,6 +93,7 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 	type hookStat struct{ deny, would, bypass, errs int }
 	hooks := make(map[string]*hookStat)
 	rules := make(map[string]int)     // deny and would_deny by rule
+	denied := make(map[string]int)    // auto mode denials by reason label; not a qm verdict
 	reworkSignals := 0                // inferred same-path rework; kept out of the hook table
 	reworkAgents := map[string]bool{} // distinct subagent ids behind those signals
 	subRuns := map[string]bool{}      // agent ids of logged claude-sub runs
@@ -105,6 +106,10 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 			if e.AgentID != "" {
 				reworkAgents[e.AgentID] = true
 			}
+			continue
+		}
+		if e.Hook != "" && e.Verdict == dlog.AutoDenied {
+			denied[e.Rule]++
 			continue
 		}
 		if e.Hook != "" {
@@ -414,6 +419,14 @@ func Render(w io.Writer, ev []dlog.Event, byProject bool, opt Options) {
 			}
 		}
 		fmt.Fprintf(&b, "\ninferred (weak): %d same-path rework signals (main re-edited a subagent's file within 10m); %d subagent runs, %d matched to logged runs\n", reworkSignals, len(reworkAgents), matched)
+	}
+
+	if len(denied) > 0 {
+		parts := make([]string, 0, len(denied))
+		for _, r := range sortedKeys(denied) {
+			parts = append(parts, fmt.Sprintf("%s %d", r, denied[r]))
+		}
+		fmt.Fprintf(&b, "\nauto mode denials: %s\n", strings.Join(parts, ", "))
 	}
 
 	if len(opt.Prices) > 0 {

@@ -24,6 +24,7 @@ const usage = `qm - Claude Code orchestration control plane
 usage: qm <command> [flags]
 
 commands:
+  hook permission-denied PermissionDenied record auto mode denials (stdin JSON)
   hook pretool-agent   PreToolUse ladder check (stdin JSON)
   hook posttool        PostToolUse usage recorder (stdin JSON)
   hook pretool-edit    PreToolUse per-language rules (stdin JSON)
@@ -185,6 +186,9 @@ func runHook(args []string, in io.Reader, out io.Writer) (rc int) {
 				_ = dlog.Append(dlog.DefaultPath(), dlog.Event{Hook: name, Verdict: dlog.Rework, Rule: "same-path", AgentID: id})
 			}
 		}
+	case "permission-denied":
+		// Record only: no output, so the denial stands and no retry is asked for.
+		_ = dlog.Append(dlog.DefaultPath(), hook.Denied(inp))
 	case "pretool-edit":
 		t, err := editRules(inp)
 		if err != nil {

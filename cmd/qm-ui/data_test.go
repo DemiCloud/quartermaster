@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -314,5 +315,20 @@ func TestSetEnabledHooks(t *testing.T) {
 	}
 	if err := setEnabled(tg, inventory.Item{Kind: inventory.File}, false, now); err == nil {
 		t.Error("file toggle accepted")
+	}
+}
+
+func TestDenials(t *testing.T) {
+	now := time.Now()
+	d := func(ts int64, rule, tool string) dlog.Event {
+		return dlog.Event{TS: ts, Hook: "permission-denied", Verdict: dlog.AutoDenied, Rule: rule, Tool: tool}
+	}
+	labels, series := denials([]dlog.Event{
+		d(now.Unix(), "b", "Edit"), d(now.Unix(), "a", "Bash"), d(now.Unix(), "b", "Bash"),
+		d(now.AddDate(0, 0, -days-1).Unix(), "old", "Bash"),
+	}, now)
+	if !slices.Equal(labels, []string{"a", "b"}) || len(series) != 2 ||
+		!slices.Equal(series[0].Values, []float64{1, 1}) || !slices.Equal(series[1].Values, []float64{0, 1}) {
+		t.Errorf("labels %v series %+v", labels, series)
 	}
 }

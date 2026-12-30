@@ -19,6 +19,8 @@ type hookInfo struct {
 
 // qmHooks describes the hooks shipped in qm (see cmd/qm runHook).
 var qmHooks = map[string]struct{ does, long string }{
+	"permission-denied": {"Records what auto mode blocked",
+		"When Claude Code's auto mode denies a tool call, records the tool name and the reason label for the Overview. The command or file is not recorded, and the denial stands."},
 	"pretool-agent": {"Blocks a subagent until the required tiers were tried",
 		"Before Claude starts a subagent, checks that every tier marked Required was tried (or skipped on purpose) recently. If not, the spawn is denied with a reason. Agent types listed as exempt in the ladder pass."},
 	"pretool-bash": {"Blocks shell commands that do file reads or writes",
