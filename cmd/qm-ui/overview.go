@@ -142,7 +142,7 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 
 	ch := &w.charts
 	if ch.day == "" {
-		y += chart("Delegations per day (click a day to zoom in)", "Nothing has been delegated in the last 14 days.", x, y, width, c.Rows(190, 10), &ch.daily)
+		y += chart("Delegations per day (click a bar for that day's calls)", "Nothing has been delegated in the last 14 days.", x, y, width, c.Rows(190, 10), &ch.daily)
 	} else {
 		bw := c.Cols(120, 16)
 		c.Button("All 14 days", x+width-bw, y, 0, func() { ch.zoomTo("") })

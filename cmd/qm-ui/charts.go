@@ -61,14 +61,13 @@ type charts struct {
 
 // initCharts sets up what does not change with the log.
 func (w *window) initCharts() {
-	deleg, sup, outcome := front+len(kinds), front+len(kinds)+1, front+len(kinds)+2
 	ch := &w.charts
 	ch.daily = ui.BarChart{Solid: true, Stacked: true, Columns: true, OnClick: func(i, _ int) { ch.zoomTo(firstDay(ch.now).AddDate(0, 0, i).Format(time.DateOnly)) }}
-	ch.zoom = ui.BarChart{Solid: true, Stacked: true, OnClick: func(int, int) { w.show(deleg) }}
-	ch.results = ui.BarChart{Solid: true, Stacked: true, OnClick: func(int, int) { w.show(deleg) }}
-	ch.tokens = ui.BarChart{Solid: true, OnClick: func(int, int) { w.show(deleg) }}
-	ch.outcomes = ui.BarChart{Solid: true, OnClick: func(int, int) { w.show(outcome) }}
-	ch.sups = ui.BarChart{Solid: true, Stacked: true, OnClick: func(int, int) { w.show(sup) }}
+	ch.zoom = ui.BarChart{Solid: true, Stacked: true}
+	ch.results = ui.BarChart{Solid: true, Stacked: true}
+	ch.tokens = ui.BarChart{Solid: true}
+	ch.outcomes = ui.BarChart{Solid: true}
+	ch.sups = ui.BarChart{Solid: true, Stacked: true}
 }
 
 // set fills the charts from the tier and supervisor totals and the events.
