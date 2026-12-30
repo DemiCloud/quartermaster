@@ -116,11 +116,16 @@ func testRunLog() []dlog.Event {
 func TestSupRows(t *testing.T) {
 	got := supRows(testRunLog())
 	want := []supRow{
-		{Sup: "-", Runs: 2, Accepted: 1},
-		{Sup: "opus", Runs: 2, Accepted: 1, Rejected: 1},
+		{Sup: "-", Runs: 2, Answered: 2, Accepted: 1},
+		{Sup: "opus", Runs: 2, Answered: 2, Accepted: 1, Rejected: 1},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+	// A run that no endpoint answered returned nothing to evaluate.
+	failed := supRows([]dlog.Event{{TS: 1, Tier: "local", ID: "e", Sup: "opus", Escalated: true}})
+	if len(failed) != 1 || failed[0].Runs != 1 || failed[0].Answered != 0 {
+		t.Errorf("unanswered run: got %+v", failed)
 	}
 	if got := supRows(nil); len(got) != 0 {
 		t.Errorf("empty log: got %v", got)

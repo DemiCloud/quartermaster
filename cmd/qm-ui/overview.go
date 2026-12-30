@@ -83,17 +83,16 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 	}
 	deleg := sel(front + len(kinds))
 	tiles := []ui.StatTile{
-		{Label: "Successful delegations", Value: fmt.Sprint(ok), Delta: "last 14 days", OnClick: deleg},
-		{Label: "Failed delegations", Value: fmt.Sprint(failed), Delta: "last 14 days", OnClick: deleg},
+		{Label: "Completed", Value: fmt.Sprint(ok), Delta: "last 14 days", OnClick: deleg},
+		{Label: "Failed", Value: fmt.Sprint(failed), Delta: "last 14 days", OnClick: deleg},
 		{Label: "Skipped tiers", Value: fmt.Sprint(skipped), Delta: "last 14 days", OnClick: deleg},
 	}
-	tw := (width - 2*gap) / 3
-	th := tiles[0].Height(c)
-	for i := range tiles {
-		tiles[i].Draw(c, ui.Rect{X: x + int32(i)*(tw+gap), Y: y, W: tw, H: th})
+	// section heads one stage of a delegation, explained on hover.
+	section := func(title, hint string) {
+		c.Text(title, x, y, 18, true, c.Theme().Text)
+		c.Tooltip(ui.Rect{X: x, Y: y, W: c.TextWidth(title, 18, true), H: c.LineHeight(18, true)}, hint)
+		y += c.LineHeight(18, true) + c.Rows(8, 0)
 	}
-	y += th + gap
-
 	lh := c.LineHeight(13, false) + c.Rows(5, 0)
 	// card draws a titled card of content height h at x, y and returns its height.
 	card := func(title string, x, y, width, h int32, body func(in ui.Rect)) int32 {
@@ -139,6 +138,14 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 	}
 
 	ch := &w.charts
+	section("Execution", "Did the call reach an endpoint and finish?")
+	tw := (width - 2*gap) / 3
+	th := tiles[0].Height(c)
+	for i := range tiles {
+		tiles[i].Draw(c, ui.Rect{X: x + int32(i)*(tw+gap), Y: y, W: tw, H: th})
+	}
+	y += th + gap
+
 	y += chart("Delegations", "Nothing has been delegated in the last 14 days.", x, y, width, c.Rows(190, 10), &ch.daily)
 
 	half := (width - gap) / 2
@@ -146,9 +153,12 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 	ly, ry := y, y
 	ly += chart("Results by ladder step", "No calls yet.", x, ly, half, flat(&ch.results), &ch.results)
 	ry += chart("Tokens by ladder step", "No tokens recorded yet.", right, ry, half, flat(&ch.tokens), &ch.tokens)
+	y = max(ly, ry)
+
+	section("Evaluation", "Was the returned work accepted, reworked or rejected?")
+	ly, ry = y, y
 	ly += chart("What became of the work", "No delegation runs yet.", x, ly, half, flat(&ch.outcomes), &ch.outcomes)
 	ry += chart("Outcomes by supervisor", "No delegation runs yet.", right, ry, half, flat(&ch.sups), &ch.sups)
-
 	y = max(ly, ry)
 	// Switched-on configuration, one quiet line below the delegation figures.
 	bx := x

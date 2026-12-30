@@ -88,7 +88,7 @@ func (ch *charts) set(tiers []tierRow, order []string, sups []supRow, ev []dlog.
 		}
 	}
 	ch.results.Categories = names
-	ch.results.Series = []ui.ChartSeries{{Name: "Succeeded", Values: ok, Color: green}, {Name: "Failed", Values: failed, Color: red}, {Name: "Skipped", Values: skipped, Color: grey}}
+	ch.results.Series = []ui.ChartSeries{{Name: "Completed", Values: ok, Color: green}, {Name: "Failed", Values: failed, Color: red}, {Name: "Skipped", Values: skipped, Color: grey}}
 	ch.tokens.Categories = names
 	ch.tokens.Series = []ui.ChartSeries{{Name: "Read", Values: in}, {Name: "Written", Values: out, Color: amber}}
 
@@ -101,7 +101,7 @@ func (ch *charts) set(tiers []tierRow, order []string, sups []supRow, ev []dlog.
 			name = "(not reported)"
 		}
 		who = append(who, name)
-		n := [4]float64{float64(s.Accepted), float64(s.Reworked), float64(s.Rejected), float64(s.Runs - s.Accepted - s.Reworked - s.Rejected)}
+		n := [4]float64{float64(s.Accepted), float64(s.Reworked), float64(s.Rejected), float64(s.Answered - s.Accepted - s.Reworked - s.Rejected)}
 		acc, rew, rej, none = append(acc, n[0]), append(rew, n[1]), append(rej, n[2]), append(none, n[3])
 		for i := range total {
 			total[i] += n[i]
@@ -122,7 +122,7 @@ func (w *window) openDay(i int) {
 		return
 	}
 	ch.zoom.Categories = labels
-	ch.zoom.Series = []ui.ChartSeries{{Name: "Succeeded", Values: ok, Color: green}, {Name: "Failed", Values: failed, Color: red}}
+	ch.zoom.Series = []ui.ChartSeries{{Name: "Completed", Values: ok, Color: green}, {Name: "Failed", Values: failed, Color: red}}
 	d := &ui.Dialog{
 		Title:    firstDay(ch.now).AddDate(0, 0, i).Format(time.DateOnly),
 		BodySize: ui.Size{W: 560, H: int32(len(labels))*30 + 40},

@@ -328,8 +328,8 @@ func simulate(bin string, pre []string, tool, arg string) (string, error) {
 
 // supRow is one supervisor label's run and outcome totals.
 type supRow struct {
-	Sup                                string
-	Runs, Accepted, Reworked, Rejected int
+	Sup                                          string
+	Runs, Answered, Accepted, Reworked, Rejected int
 }
 
 // runInfo is what the log says about one delegation id.
@@ -391,6 +391,7 @@ func supRows(ev []dlog.Event) []supRow {
 		if !r.answeredSet {
 			continue
 		}
+		s.Answered++
 		switch r.outcome {
 		case dlog.Accepted:
 			s.Accepted++
