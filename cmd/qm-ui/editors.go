@@ -452,7 +452,12 @@ func (w *window) endpointCells(name string) []ui.ListCell {
 	}
 	b := w.doc.P.Backends[k]
 	var cells []ui.ListCell
-	for _, t := range []string{b.Class, b.Model} {
+	model := b.Model
+	// A bare family name is an alias that follows its newest version.
+	if b.Class == "claude" && slices.Contains([]string{"fable", "haiku", "opus", "sonnet"}, model) {
+		model += " · latest"
+	}
+	for _, t := range []string{b.Class, model} {
 		cells = append(cells, ui.ListCell{Text: t, Chip: t != ""})
 	}
 	return cells
