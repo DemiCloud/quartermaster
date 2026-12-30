@@ -2,12 +2,10 @@ package main
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/demicloud/quartermaster/internal/inventory"
-	"github.com/demicloud/quartermaster/internal/policy"
 )
 
 // totals sums the tier rows.
@@ -31,28 +29,6 @@ func enabledOf(items []inventory.Item, kind string) (on, all int) {
 	return on, all
 }
 
-// ladderLines is one line per tier: its place, name and endpoints.
-func ladderLines(p policy.Policy) []string {
-	var out []string
-	for i, t := range p.Tiers {
-		var eps []string
-		for _, n := range t.Backends {
-			for _, b := range p.Backends {
-				if b.Name == n && b.Model != "" {
-					n += " (" + b.Model + ")"
-				}
-			}
-			eps = append(eps, n)
-		}
-		s := fmt.Sprintf("%d. %s:  %s", i+1, t.Name, strings.Join(eps, ", "))
-		if t.Required {
-			s += "   [required]"
-		}
-		out = append(out, s)
-	}
-	return out
-}
-
 // attention lists what looks wrong or is switched off.
 func (w *window) attention() []string {
 	var out []string
@@ -63,7 +39,10 @@ func (w *window) attention() []string {
 		out = append(out, "Ladder: "+w.docErr)
 	}
 	if w.doc != nil && w.doc.Dirty {
-		out = append(out, "The ladder has unsaved changes (Tiers tab).")
+		out = append(out, "The ladder has unsaved changes (Delegation Ladder tab).")
+	}
+	if len(w.findings) == 0 {
+		out = append(out, "qm has not installed its hooks here (File > Install qm hooks).")
 	}
 	for _, f := range w.findings {
 		if f.Status != "ok" {
@@ -76,11 +55,41 @@ func (w *window) attention() []string {
 		}
 	}
 	if on, all := enabledOf(w.items, inventory.Hook); on < all {
-		out = append(out, fmt.Sprintf("%d hook(s) are disabled (Hooks tab).", all-on))
+		out = append(out, fmt.Sprintf("%d hook(s) are disabled (Config tab, Hooks).", all-on))
 	}
 	return out
 }
 
+// ladderSteps is the ladder as numbered stages, tried top to bottom.
+func (w *window) ladderSteps() []ui.Step {
+	if w.doc == nil {
+		return nil
+	}
+	p := w.doc.P
+	var out []ui.Step
+	for _, t := range p.Tiers {
+		step := ui.Step{Title: t.Name}
+		for _, n := range t.Backends {
+			if k := w.doc.backendIndex(n); k >= 0 && p.Backends[k].Model != "" {
+				n += " (" + p.Backends[k].Model + ")"
+			}
+			step.Chips = append(step.Chips, n)
+		}
+		var marks []string
+		if t.Required {
+			marks = append(marks, "required")
+		}
+		if w.paidBy(t.Name) == "yes" {
+			marks = append(marks, "Claude quota")
+		}
+		step.Badge = strings.Join(marks, ", ")
+		out = append(out, step)
+	}
+	return out
+}
+
+// drawOverview draws the summary: headline figures, anything that needs
+// attention, and the delegation log as charts beside the ladder.
 func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 	inner := w.scroll.Draw(c, r)
 	pad, gap := c.Cols(12, 1), c.Cols(10, 1)
@@ -88,15 +97,11 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 	y := inner.Y + pad
 
 	ok, failed, skipped := totals(w.tiers)
-	ntiers, neps := 0, 0
-	if w.doc != nil {
-		ntiers, neps = len(w.doc.P.Tiers), len(w.doc.P.Backends)
-	}
 	ratio := func(kind string) string {
 		on, all := enabledOf(w.items, kind)
 		return fmt.Sprintf("%d / %d", on, all)
 	}
-	sel := func(tab int) func() { return func() { w.show(tab) } }
+	sel := func(page int) func() { return func() { w.show(page) } }
 	tableTab := func(kind string) func() {
 		for i, k := range kinds {
 			if k.kind == kind {
@@ -107,8 +112,6 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 	}
 	deleg := sel(front + len(kinds))
 	tiles := []ui.StatTile{
-		{Label: "Tiers", Value: fmt.Sprint(ntiers), OnClick: sel(tabTiers)},
-		{Label: "Endpoints", Value: fmt.Sprint(neps), OnClick: sel(tabEndpoints)},
 		{Label: "Successful delegations", Value: fmt.Sprint(ok), Delta: "last 14 days", OnClick: deleg},
 		{Label: "Failed delegations", Value: fmt.Sprint(failed), Delta: "last 14 days", OnClick: deleg},
 		{Label: "Skipped tiers", Value: fmt.Sprint(skipped), Delta: "last 14 days", OnClick: deleg},
@@ -116,68 +119,78 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 		{Label: "Plugins enabled", Value: ratio(inventory.Plugin), OnClick: tableTab(inventory.Plugin)},
 		{Label: "Skills enabled", Value: ratio(inventory.Skill), OnClick: tableTab(inventory.Skill)},
 	}
-	cols := max(1, min(4, int(width/c.Cols(230, 24))))
+	cols := 3
+	if width >= 6*c.Cols(165, 18) {
+		cols = 6
+	}
 	tw := (width - int32(cols-1)*gap) / int32(cols)
-	th := tiles[2].Height(c)
+	th := tiles[0].Height(c)
 	for i := range tiles {
 		tiles[i].Draw(c, ui.Rect{X: x + int32(i%cols)*(tw+gap), Y: y + int32(i/cols)*(th+gap), W: tw, H: th})
 	}
 	y += int32((len(tiles)+cols-1)/cols) * (th + gap)
 
 	lh := c.LineHeight(13, false) + c.Rows(5, 0)
-	card := func(title string, lines []string, none string, label string, fn func()) {
-		if len(lines) == 0 {
-			lines = []string{none}
-		}
-		h := int32(len(lines)) * lh
-		if fn != nil {
-			h += c.RowHeight() + c.Rows(8, 0)
-		}
+	// card draws a titled card of content height h at x, y and returns its height.
+	card := func(title string, x, y, width, h int32, body func(in ui.Rect)) int32 {
 		k := &ui.Card{Title: title}
 		ch := k.Height(c, h)
-		in := k.Draw(c, ui.Rect{X: x, Y: y, W: width, H: ch})
-		ly := in.Y
-		for _, l := range lines {
-			c.Text(c.Ellipsize(l, in.W, 13, false), in.X, ly, 13, false, c.Theme().Text)
-			ly += lh
+		body(k.Draw(c, ui.Rect{X: x, Y: y, W: width, H: ch}))
+		return ch + gap
+	}
+	// chart draws b in a card, or says why there is nothing to draw.
+	chart := func(title, none string, x, y, width, h int32, b *ui.BarChart) int32 {
+		if empty(b) {
+			return card(title, x, y, width, lh, func(in ui.Rect) { c.Text(none, in.X, in.Y, 13, false, c.Theme().Muted) })
 		}
-		if fn != nil {
-			c.Button(label, in.X, ly+c.Rows(4, 0), 0, fn)
+		return card(title, x, y, width, h, func(in ui.Rect) { b.Draw(c, in) })
+	}
+	// flat is the height of a chart of lying bars with a legend.
+	flat := func(b *ui.BarChart) int32 {
+		lanes := len(b.Series)
+		if b.Stacked {
+			lanes = 1
 		}
-		y += ch + gap
+		h := int32(len(b.Categories)) * (int32(lanes)*lh + c.Rows(10, 0))
+		if len(b.Series) > 1 {
+			h += lh + c.Rows(8, 0)
+		}
+		return h
 	}
 
 	if att := w.attention(); len(att) > 0 {
-		card("Needs attention", att, "", "", nil)
+		y += card("Needs attention", x, y, width, int32(len(att))*lh, func(in ui.Rect) {
+			for i, l := range att {
+				c.Text(c.Ellipsize(l, in.W, 13, false), in.X, in.Y+int32(i)*lh, 13, false, c.Theme().Text)
+			}
+		})
 	}
-	var ladder []string
-	if w.doc != nil {
-		ladder = ladderLines(w.doc.P)
+	ch := &w.charts
+	y += chart("Delegation calls per day, by tier", "Nothing has been delegated in the last 14 days.", x, y, width, c.Rows(190, 10), &ch.daily)
+
+	half := (width - gap) / 2
+	right := x + half + gap
+	ly, ry := y, y
+	steps := ui.Steps{Items: w.ladderSteps()}
+	c.Text("Ladder, tried top to bottom", x, ly, 13, true, c.Theme().Muted)
+	ly += lh
+	if len(steps.Items) == 0 {
+		c.Text("Not loaded.", x, ly, 13, false, c.Theme().Muted)
+		ly += lh
+	} else {
+		ly += steps.Draw(c, x, ly, half) + c.Rows(8, 0)
 	}
-	card("Ladder (tried top to bottom)", ladder, "Not loaded.", "Edit tiers", sel(tabTiers))
-	var by []string
-	for _, row := range w.tiers {
-		by = append(by, fmt.Sprintf("%s:  %d ok, %d failed, %d skipped;  %d tokens read, %d written;  Claude quota used: %s",
-			row.Tier, row.Calls-row.Failures, row.Failures, row.Skips, row.Tin, row.Tout, w.paidBy(row.Tier)))
-	}
-	card("Delegations by tier, last 14 days", by, "Nothing has been delegated yet.", "Details", deleg)
-	ok2 := 0
-	for _, f := range w.findings {
-		if f.Status == "ok" {
-			ok2++
-		}
-	}
-	health := []string{fmt.Sprintf("%d of %d hooks installed by qm are in place.", ok2, len(w.findings))}
-	if len(w.findings) == 0 {
-		health = []string{"qm has not installed its hooks here (File > Install qm hooks)."}
-	}
-	card("qm hooks", health, "", "Show hooks", tableTab(inventory.Hook))
-	card("Files", []string{
-		"Claude Code:  " + w.tgt.Claude,
-		"Ladder:       " + policy.DefaultPath(),
-		"Log:          " + w.tgt.Log,
-		"Backups:      " + filepath.Join(w.tgt.State, "backups"),
-	}, "", "", nil)
+	c.Button("Edit ladder", x, ly, 0, sel(tabTiers))
+	ly += c.RowHeight() + gap
+
+	ry += chart("Results by tier", "No calls yet.", right, ry, half, flat(&ch.results), &ch.results)
+	ry += chart("Tokens by tier", "No tokens recorded yet.", right, ry, half, flat(&ch.tokens), &ch.tokens)
+	ry += chart("What became of the work", "No delegation runs yet.", right, ry, half, flat(&ch.outcomes), &ch.outcomes)
+	ry += chart("Outcomes by supervisor", "No delegation runs yet.", right, ry, half, flat(&ch.sups), &ch.sups)
+
+	y = max(ly, ry)
+	c.Text(c.Ellipsize("Log: "+w.tgt.Log, width, 13, false), x, y, 13, false, c.Theme().Muted)
+	y += lh
 
 	w.scroll.ContentH = y - inner.Y + pad
 	w.scroll.End(c)

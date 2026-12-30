@@ -435,7 +435,7 @@ func (w *window) editEndpoint(i int, into string) {
 }
 
 func (w *window) drawEndpoints(c *ui.Canvas, r ui.Rect) {
-	r, ok := w.editorHeader(c, r, "Endpoints are the places work can be sent: a local model server, a hosted API, or a Claude model. Add them here, then assign them on the Tiers tab.")
+	r, ok := w.editorHeader(c, r, "Endpoints are the places work can be sent: a local model server, a hosted API, or a Claude model. Add them here, then assign them on the Delegation Ladder tab.")
 	if !ok {
 		return
 	}

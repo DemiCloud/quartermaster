@@ -89,22 +89,11 @@ func (w *window) copyRows(t *ui.Table, selectedOnly bool) {
 }
 
 func (w *window) viewMenu() []ui.MenuItem {
-	var items []ui.MenuItem
-	for i, title := range w.tabs.Titles {
-		if i == front {
-			var subs []ui.MenuItem
-			for j, t := range w.config.Titles {
-				subs = append(subs, ui.MenuItem{Label: t, Radio: true, Checked: w.page() == front+j, Do: func() { w.show(front + j) }})
-			}
-			items = append(items, ui.MenuItem{Label: title, Sub: subs})
-			continue
-		}
-		items = append(items, ui.MenuItem{Label: title, Radio: true, Checked: i == w.tabs.Selected, Do: func() { w.tabs.Select(i) }})
-	}
+	cols := ui.MenuItem{Label: "&Columns", Disabled: true}
 	if t := w.table(); t != nil {
-		items = append(items, ui.MenuItem{Separator: true}, ui.MenuItem{Label: "&Columns", Sub: t.ColumnItems()})
+		cols = ui.MenuItem{Label: "&Columns", Sub: t.ColumnItems()}
 	}
-	return items
+	return []ui.MenuItem{cols}
 }
 
 // confirmHooks previews `qm install|uninstall` on the Local target (dry run), then

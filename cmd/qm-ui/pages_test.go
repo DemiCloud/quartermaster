@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/DemiCloud/DemiGlass/ui"
+	"github.com/demicloud/quartermaster/internal/dlog"
 )
 
 func TestRestoreText(t *testing.T) {
@@ -55,10 +56,11 @@ func TestPages(t *testing.T) {
 	skill := claude + "/skills/demo/SKILL.md"
 	write(skill, "---\nname: demo\ndescription: A demo skill\n---\n\n\tindented\n")
 	now := time.Now().Unix()
-	write(d+"/log.jsonl", fmt.Sprintf(`{"ts":%d,"tier":"local","tin":1200,"tout":300}
-{"ts":%d,"tier":"local","ok":false}
-{"ts":%d,"tier":"claude-sub","tin":5000,"tout":800}
-`, now, now, now))
+	write(d+"/log.jsonl", fmt.Sprintf(`{"ts":%[1]d,"tier":"local","tin":1200,"tout":300,"id":"a","sup":"opus"}
+{"ts":%[1]d,"tier":"local","ok":false,"id":"b","sup":"opus"}
+{"ts":%[1]d,"tier":"claude-sub","tin":5000,"tout":800,"id":"c"}
+{"ts":%[1]d,"id":"a","outcome":"accepted"}
+`, now))
 	for k, v := range map[string]string{
 		"QM_CLAUDE_DIR": claude, "QM_POLICY": d + "/ladder.toml", "QM_LOG": d + "/log.jsonl",
 		"XDG_STATE_HOME": d + "/state", "XDG_CONFIG_HOME": d + "/config",
@@ -81,7 +83,7 @@ func TestPages(t *testing.T) {
 			}
 		}
 	}
-	for i := range len(w.tabs.Titles) + len(w.config.Titles) - 1 {
+	for i := range len(w.tabs.Titles) + len(w.config.Titles) - 1 + len(w.history.Titles) - 1 {
 		w.show(i)
 		if w.page() != i {
 			t.Fatalf("show(%d) is on page %d", i, w.page())
@@ -93,6 +95,16 @@ func TestPages(t *testing.T) {
 	}
 	if ok, failed, _ := totals(w.tiers); ok != 2 || failed != 1 {
 		t.Errorf("totals = %d ok, %d failed", ok, failed)
+	}
+
+	// The sub-tabs of Overview and Config have their own tab bars.
+	w.show(tabOverview)
+	s.Frame()
+	if err := s.ClickText("Supervisors"); err != nil {
+		t.Fatal(err)
+	}
+	if w.page() != front+len(kinds)+1 {
+		t.Fatalf("click on an Overview sub-tab: page %d", w.page())
 	}
 
 	w.tabs.Select(tabTiers)
@@ -144,7 +156,7 @@ func TestPages(t *testing.T) {
 		t.Fatalf("trash can must take the endpoint out of the tier: %+v", w.doc.P.Tiers[0])
 	}
 
-	// A click on a sub-tab reaches the Config tab's own tab bar.
+	// The same for the Config tab.
 	w.show(front)
 	s.Frame()
 	if err := s.ClickText("Plugins"); err != nil {
@@ -178,5 +190,22 @@ func TestPages(t *testing.T) {
 		t.Error("save did not change the file")
 	} else if len(got) != len(want)+1 {
 		t.Errorf("save changed more than the typed rune: %q", got)
+	}
+}
+
+func TestDailyCalls(t *testing.T) {
+	now := time.Date(2026, 3, 20, 15, 0, 0, 0, time.UTC)
+	ev := []dlog.Event{
+		{TS: now.Unix(), Tier: "local"},
+		{TS: firstDay(now).Unix(), Tier: "local"},
+		{TS: firstDay(now).Unix() - 1, Tier: "local"},
+		{TS: now.Unix(), Tier: "free", Skipped: "no key"},
+	}
+	labels, by := dailyCalls(ev, now)
+	if len(labels) != days || labels[0] != "03-07" || labels[days-1] != "03-20" {
+		t.Fatalf("labels: %v", labels)
+	}
+	if v := by["local"]; len(by) != 1 || v[0] != 1 || v[days-1] != 1 {
+		t.Errorf("calls: %v", by)
 	}
 }

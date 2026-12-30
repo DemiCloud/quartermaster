@@ -22,7 +22,8 @@ import (
 )
 
 // Pages are numbered flat: these, then one table per inventory kind, the four
-// log tables, and Simulate. The inventory tables are sub-tabs of one Config tab.
+// log tables, and Simulate. The tab bar holds these and Simulate: the inventory
+// tables are sub-tabs of the Config tab and the log tables of the Overview tab.
 const (
 	tabOverview = iota
 	tabTiers
@@ -71,7 +72,9 @@ func tableHelp(i int) string {
 
 type window struct {
 	app             *ui.App
-	tabs, config    ui.Tabs // config: the sub-tabs of the Config tab
+	tabs            ui.Tabs
+	history, config ui.Tabs // the sub-tabs of the Overview and Config tabs
+	charts          charts
 	menu            ui.MenuBar
 	title           ui.TitleBar
 	find            ui.Field
@@ -112,7 +115,8 @@ func claudeDir() string {
 
 func (w *window) init() {
 	w.find.Placeholder = "Filter"
-	w.tabs.Titles = []string{"Overview", "Tiers", "Endpoints", "Config"}
+	w.tabs.Titles = []string{"Overview", "Delegation Ladder", "Endpoints", "Config", "Simulate"}
+	w.history.Titles = []string{"Summary"}
 	w.initEditors()
 	w.tables = make([]ui.Table, len(kinds)+4)
 	w.rows = make([][][4]string, len(kinds))
@@ -150,7 +154,7 @@ func (w *window) init() {
 	}
 	d := len(kinds)
 	for _, t := range logTables {
-		w.tabs.Titles = append(w.tabs.Titles, t.title)
+		w.history.Titles = append(w.history.Titles, t.title)
 	}
 	w.tables[d] = ui.Table{
 		Columns: []ui.Column{
@@ -218,7 +222,7 @@ func (w *window) init() {
 		Cell:        func(r, c int) string { return w.reworks[r].cells()[c] },
 		Placeholder: "No inferred rework signals in the last 14 days",
 	}
-	w.tabs.Titles = append(w.tabs.Titles, "Simulate")
+	w.initCharts()
 	w.simTool.Text = "Bash"
 	w.simTool.Placeholder = "Tool"
 	w.simArg.Placeholder = "Command (Bash) or file path"
@@ -238,27 +242,48 @@ func (w *window) init() {
 
 // page is the shown page's number.
 func (w *window) page() int {
+	logs := front + len(kinds) // the first log table's page
 	switch s := w.tabs.Selected; {
+	case s == tabOverview && w.history.Selected > 0:
+		return logs + w.history.Selected - 1
 	case s < front:
 		return s
 	case s == front:
 		return front + w.config.Selected
 	default:
-		return s + len(kinds) - 1
+		return logs + len(logTables) // Simulate
 	}
 }
 
 // show switches to page p.
 func (w *window) show(p int) {
+	logs := front + len(kinds)
 	switch {
+	case p == tabOverview:
+		w.history.Select(0)
+		w.tabs.Select(tabOverview)
 	case p < front:
 		w.tabs.Select(p)
-	case p < front+len(kinds):
+	case p < logs:
 		w.config.Select(p - front)
 		w.tabs.Select(front)
+	case p < logs+len(logTables):
+		w.history.Select(p - logs + 1)
+		w.tabs.Select(tabOverview)
 	default:
-		w.tabs.Select(p - len(kinds) + 1)
+		w.tabs.Select(front + 1)
 	}
+}
+
+// subTabs is the second tab bar of the shown tab, or nil.
+func (w *window) subTabs() *ui.Tabs {
+	switch w.tabs.Selected {
+	case tabOverview:
+		return &w.history
+	case front:
+		return &w.config
+	}
+	return nil
 }
 
 // tableIdx is the table behind the shown page, or -1 if it has none.
@@ -336,7 +361,7 @@ func scan(t target.Target) scanned {
 	if err != nil && s.errMsg == "" {
 		s.errMsg = err.Error()
 	}
-	s.ev = dlog.Since(ev, time.Now().AddDate(0, 0, -14).Unix())
+	s.ev = dlog.Since(ev, firstDay(time.Now()).Unix())
 	return s
 }
 
@@ -362,10 +387,11 @@ func (w *window) apply(s scanned) {
 	w.outcomes = outcomeRows(s.ev)
 	w.reworks = reworkRows(s.ev)
 	w.coverage = coverage(s.ev)
+	w.loaded = time.Now()
+	w.charts.set(w.tiers, w.sups, s.ev, w.loaded)
 	for i := len(kinds); i < len(w.tables); i++ {
 		w.tables[i].Refresh()
 	}
-	w.loaded = time.Now()
 }
 
 // reload rescans the current target and blocks until done.
@@ -431,15 +457,15 @@ func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
 	r = ui.Rect{X: r.X, Y: r.Y + th, W: r.W, H: r.H - th}
 	parts := ui.Down(r, 0, ui.Flex(1), ui.Fixed(w.bar.Height(c)))
 	body := w.tabs.Draw(c, parts[0])
-	if w.tabs.Selected == front {
-		body = w.config.Draw(c, body)
+	if sub := w.subTabs(); sub != nil {
+		body = sub.Draw(c, body)
 	}
 
 	status := "Updated " + w.loaded.Format("15:04:05") + " from " + w.tgt.Name
 	switch i := w.tableIdx(); {
 	case i >= 0:
 		status = w.drawTable(c, body, i)
-	case w.tabs.Selected == tabOverview:
+	case w.page() == tabOverview:
 		w.drawOverview(c, body)
 	case w.tabs.Selected == tabTiers:
 		w.drawTiers(c, body)
@@ -527,14 +553,17 @@ func (w *window) Event(e ui.Event) bool {
 			}
 		}
 	}
-	if w.tabs.Event(e) || w.tabs.Selected == front && w.config.Event(e) {
+	if w.tabs.Event(e) {
+		return true
+	}
+	if sub := w.subTabs(); sub != nil && sub.Event(e) {
 		return true
 	}
 	switch i := w.tableIdx(); {
 	case i >= 0:
 		return w.tables[i].Event(e)
-	case w.tabs.Selected == tabOverview:
-		return w.scroll.Event(e)
+	case w.page() == tabOverview:
+		return w.scroll.Event(e) || w.charts.event(e)
 	case w.tabs.Selected == tabTiers || w.tabs.Selected == tabEndpoints:
 		return w.editorEvent(w.tabs.Selected, e)
 	}
