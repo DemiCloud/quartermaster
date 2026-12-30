@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sync"
 
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/version"
@@ -18,6 +19,7 @@ const delegateDesc = "Run a prompt down the qm tier ladder (local model, free AP
 	"Set private=false only when the prompt holds no secrets or personal data; the default skips public-only backends. " +
 	"Pass class (short label like read, summarize, code-small) so qm stats can break results down by task type. " +
 	"Pass sup (your own short model name, e.g. opus or sonnet) so qm stats can break results down by supervisor. " +
+	"Independent prompts may be delegated in parallel, several calls in one response. " +
 	"The result's second block is a delegation id: after using the answer, call delegate_outcome with it."
 
 const outcomeDesc = "After using a delegate result, report how it turned out: accepted (used as is), reworked (needed fixing) or rejected (discarded). " +
@@ -62,34 +64,83 @@ func runMCP(args []string, in io.Reader, out, errw io.Writer) int {
 	return 0
 }
 
-// serve reads newline-delimited JSON-RPC until EOF.
+// serve reads newline-delimited JSON-RPC until EOF. Tool calls run
+// concurrently, so replies may come out of request order.
 func (s mcpServer) serve(in io.Reader, out io.Writer) error {
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	var (
+		mu      sync.Mutex // guards enc, werr and running
+		wg      sync.WaitGroup
+		werr    error
+		running = map[string]context.CancelFunc{} // by request id
+	)
 	enc := json.NewEncoder(out)
-	for sc.Scan() {
+	send := func(r rpcResp) {
+		mu.Lock()
+		defer mu.Unlock()
+		if err := enc.Encode(r); err != nil && werr == nil {
+			werr = err
+		}
+	}
+	failed := func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		return werr
+	}
+	for sc.Scan() && failed() == nil {
 		line := bytes.TrimSpace(sc.Bytes())
 		if len(line) == 0 {
 			continue
 		}
 		var req rpcReq
 		if err := json.Unmarshal(line, &req); err != nil {
-			if e := enc.Encode(rpcResp{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcErr{-32700, "parse error"}}); e != nil {
-				return e
-			}
+			send(rpcResp{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcErr{-32700, "parse error"}})
 			continue
 		}
 		if len(req.ID) == 0 { // notification: no reply
+			if req.Method == "notifications/cancelled" {
+				var p struct {
+					ID json.RawMessage `json:"requestId"`
+				}
+				if json.Unmarshal(req.Params, &p) == nil {
+					mu.Lock()
+					if cancel := running[string(p.ID)]; cancel != nil {
+						cancel()
+					}
+					mu.Unlock()
+				}
+			}
 			continue
 		}
-		if err := enc.Encode(s.handle(req)); err != nil {
-			return err
+		if req.Method != "tools/call" {
+			send(s.handle(context.Background(), req))
+			continue
 		}
+		ctx, cancel := context.WithCancel(context.Background())
+		key := string(req.ID)
+		mu.Lock()
+		running[key] = cancel
+		mu.Unlock()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := s.handle(ctx, req)
+			mu.Lock()
+			delete(running, key)
+			mu.Unlock()
+			cancel()
+			send(r)
+		}()
+	}
+	wg.Wait()
+	if werr != nil {
+		return werr
 	}
 	return sc.Err()
 }
 
-func (s mcpServer) handle(req rpcReq) rpcResp {
+func (s mcpServer) handle(ctx context.Context, req rpcReq) rpcResp {
 	r := rpcResp{JSONRPC: "2.0", ID: req.ID}
 	switch req.Method {
 	case "initialize":
@@ -104,6 +155,8 @@ func (s mcpServer) handle(req rpcReq) rpcResp {
 		r.Result = map[string]any{"tools": []any{map[string]any{
 			"name":        "delegate",
 			"description": delegateDesc,
+			// Claude Code runs calls in parallel only for read-only tools.
+			"annotations": map[string]any{"readOnlyHint": true},
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -128,14 +181,14 @@ func (s mcpServer) handle(req rpcReq) rpcResp {
 			},
 		}}}
 	case "tools/call":
-		r.Result, r.Error = s.call(req.Params)
+		r.Result, r.Error = s.call(ctx, req.Params)
 	default:
 		r.Error = &rpcErr{-32601, "method not found: " + req.Method}
 	}
 	return r
 }
 
-func (s mcpServer) call(params json.RawMessage) (any, *rpcErr) {
+func (s mcpServer) call(ctx context.Context, params json.RawMessage) (any, *rpcErr) {
 	var p struct {
 		Name string `json:"name"`
 		Args struct {
@@ -169,7 +222,7 @@ func (s mcpServer) call(params json.RawMessage) (any, *rpcErr) {
 	}
 	private := p.Args.Private == nil || *p.Args.Private
 	var diag bytes.Buffer
-	text, id, err := d.exec(context.Background(), p.Args.Prompt, delegateOpts{Tier: p.Args.Tier, Private: private, Class: p.Args.Class, Sup: p.Args.Sup}, &diag)
+	text, id, err := d.exec(ctx, p.Args.Prompt, delegateOpts{Tier: p.Args.Tier, Private: private, Class: p.Args.Class, Sup: p.Args.Sup}, &diag)
 	if err != nil {
 		return toolResult(diag.String()+"qm: "+err.Error(), true), nil
 	}

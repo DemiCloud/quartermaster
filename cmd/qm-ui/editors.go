@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 	"github.com/demicloud/quartermaster/internal/policy"
 )
 
-var spreads = []string{"ordered", "least-used-today", "round-robin"}
+var spreads = []string{"ordered", "least-used-today", "least-busy"}
 
 // editors is the widget state of the Delegation Ladder page.
 type editors struct {
@@ -193,8 +194,8 @@ func (w *window) initEditors() {
 			w.commit()
 		}
 	}
-	e.spread.Items = []string{"Linear", "Least used", "Round robin"}
-	e.spread.Hints = []string{"Always the first that works", "The one used least today", "Each in turn"}
+	e.spread.Items = []string{"Linear", "Least used", "Least busy"}
+	e.spread.Hints = []string{"First free, in list order", "The one used least today", "The one running the fewest jobs"}
 	e.spread.OnChange = func(i int) {
 		if t := w.selTier(); t >= 0 && i >= 0 {
 			s := spreads[i]
@@ -640,6 +641,10 @@ func (w *window) editEndpoint(i int, newName string) {
 	isClaude := func() bool { return classes[class.Selected] == "claude" }
 	cred := field(b.Credential, "store:NAME")
 	account := field(b.Account, "store:NAME")
+	jobs := field("", "1")
+	if b.MaxJobs > 0 {
+		jobs.Text = strconv.Itoa(b.MaxJobs)
+	}
 	public := b.PublicOnly
 	// used reports whether the chosen type has this field; a value the
 	// endpoint already had stays visible while its type is unchanged.
@@ -657,9 +662,10 @@ func (w *window) editEndpoint(i int, newName string) {
 		{label: "Model", field: model, show: func() bool { return !isClaude() && used("model", b.Model)() }},
 		{label: "API key", field: cred, hint: ref, show: used("credential", b.Credential)},
 		{label: "Account", field: account, hint: ref, show: used("account", b.Account)},
+		{label: "Jobs", field: jobs, hint: "How many this endpoint runs at once", show: func() bool { return !isClaude() }},
 	}
 	body := &formBody{rows: rows, checks: []check{{"Public only", "Check if this endpoint must not see private code", &public}}}
-	d := &ui.Dialog{Title: title, Body: body, BodySize: ui.Size{W: 560, H: 300}}
+	d := &ui.Dialog{Title: title, Body: body, BodySize: ui.Size{W: 560, H: 340}}
 	d.Right = []ui.DialogButton{
 		{Label: "Cancel", Cancel: true},
 		{Label: "OK", Default: true, Keep: true, Do: func() {
@@ -675,6 +681,14 @@ func (w *window) editEndpoint(i int, newName string) {
 			}
 			if isClaude() {
 				nb.Model = strings.TrimSuffix(strings.TrimSpace(claude.Text()), latest)
+			}
+			if v := value(7); v != "" {
+				n, err := strconv.Atoi(v)
+				if err != nil || n < 1 {
+					body.err = "Jobs must be a whole number, 1 or more"
+					return
+				}
+				nb.MaxJobs = n
 			}
 			if err := w.doc.putBackend(w.doc.backendIndex(old), nb); err != nil {
 				body.err = err.Error()

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,10 +23,13 @@ import (
 	"github.com/demicloud/quartermaster/internal/policy"
 	"github.com/demicloud/quartermaster/internal/sanitize"
 	"github.com/demicloud/quartermaster/internal/secrets"
+	"github.com/demicloud/quartermaster/internal/slot"
 )
 
 const (
 	exitNoBackend = 3 // nothing eligible or every attempt failed: escalate
+
+	slotPoll = 200 * time.Millisecond // how often a queued job looks for a free slot
 )
 
 // dispatcher walks the policy's tiers in file order and calls the first
@@ -48,10 +52,10 @@ type delegateOpts struct {
 }
 
 // order returns the tier's backends: file order, or fewest calls today first
-// for the least-used-today and round-robin spreads.
+// for the least-used-today and least-busy spreads (the latter breaks ties so).
 func (d dispatcher) order(t policy.Tier, ev []dlog.Event) []string {
 	names := append([]string(nil), t.Backends...)
-	if t.Spread != "least-used-today" && t.Spread != "round-robin" {
+	if t.Spread != "least-used-today" && t.Spread != "least-busy" {
 		return names
 	}
 	day := d.now().Truncate(24 * time.Hour).Unix()
@@ -117,20 +121,29 @@ func (d dispatcher) exec(ctx context.Context, prompt string, o delegateOpts, err
 			continue
 		}
 		last = t.Name
+		var ready []policy.Backend
 		for _, name := range d.order(t, ev) {
 			b := byName[name]
 			switch {
 			case !backend.Supported(b.Class):
 				d.skip(id, t.Name, b.Name, "unsupported")
-				continue
 			case o.Private && b.PublicOnly:
 				d.skip(id, t.Name, b.Name, "public_only")
-				continue
 			case len(found) > 0 && !policy.IsLoopback(b.URL):
 				d.skip(id, t.Name, b.Name, "secret")
-				continue
+			default:
+				ready = append(ready, b)
 			}
+		}
+		for len(ready) > 0 {
+			i, release, err := d.acquire(ctx, ready, t.Spread == "least-busy")
+			if err != nil {
+				return "", id, err
+			}
+			b := ready[i]
+			ready = slices.Delete(ready, i, i+1)
 			text, err := d.try(ctx, id, o.Class, o.Sup, t.Name, b, prompt)
+			release()
 			if err != nil {
 				fmt.Fprintf(errw, "qm: %s/%s: %s\n", t.Name, b.Name, sanitize.Text(err.Error()))
 				continue
@@ -141,6 +154,29 @@ func (d dispatcher) exec(ctx context.Context, prompt string, o delegateOpts, err
 	cwd, _ := os.Getwd()
 	_ = dlog.Append(d.logPath, dlog.Event{TS: d.now().Unix(), Tier: last, CWD: filepath.Base(cwd), Escalated: true, ID: id, Class: o.Class, Sup: o.Sup})
 	return "", id, errors.New("no eligible backend answered")
+}
+
+// acquire waits until one of the backends has a free job slot and takes it.
+// Slots live beside the log, so every qm process of the user shares them.
+func (d dispatcher) acquire(ctx context.Context, bs []policy.Backend, leastBusy bool) (int, func(), error) {
+	cands := make([]slot.Candidate, len(bs))
+	for i, b := range bs {
+		cands[i] = slot.Candidate{Name: b.Name, Max: b.MaxJobs}
+	}
+	dir := filepath.Join(filepath.Dir(d.logPath), "slots")
+	for {
+		if err := ctx.Err(); err != nil {
+			return -1, nil, err
+		}
+		i, release, err := slot.Pick(dir, cands, leastBusy)
+		if err != nil || i >= 0 {
+			return i, release, err
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(slotPoll):
+		}
+	}
 }
 
 func (d dispatcher) try(ctx context.Context, id, class, sup, tier string, b policy.Backend, prompt string) (string, error) {

@@ -40,6 +40,7 @@ make clean
 - `internal/install`: settings.json hook installer (order-preserving JSON, manifest, three-way uninstall)
 - `internal/hook`: hook input parsing, ladder check, usage recording
 - `internal/secrets`: credential detector for prompts (kinds only, never values); non-loopback backends are skipped on a hit
+- `internal/slot`: cross-process job limit per endpoint (file locks)
 - `internal/sanitize`: strips terminal escapes/control chars from delegated output
 - `internal/lintctx`: CLAUDE.md/AGENTS.md size budget check and cross-file duplicate lines
 - `internal/paths`: per-user directory resolution (state dir); shared by `cmd/qm` and `cmd/qm-ui`

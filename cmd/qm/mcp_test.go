@@ -2,9 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func mcpRun(t *testing.T, d dispatcher, lines ...string) []map[string]any {
@@ -118,5 +127,62 @@ func TestMCPOutcomeRoundTrip(t *testing.T) {
 	}
 	if call(id, "accepted") || !call("nope", "accepted") || !call(id, "meh") {
 		t.Fatal("outcome validation wrong")
+	}
+}
+
+// Two calls must be in flight at once: each server holds its answer until both
+// have arrived. The tier is least-busy, so they land on different endpoints.
+func TestMCPParallelCallsSpread(t *testing.T) {
+	var arrived sync.WaitGroup
+	arrived.Add(2)
+	both := make(chan struct{})
+	go func() { arrived.Wait(); close(both) }()
+	var hits [2]atomic.Int32
+	var conf string
+	for i, name := range []string{"a", "b"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits[i].Add(1)
+			arrived.Done()
+			select {
+			case <-both:
+				fmt.Fprint(w, `{"choices":[{"message":{"content":"answer"}}]}`)
+			case <-time.After(10 * time.Second):
+				w.WriteHeader(500)
+			}
+		}))
+		defer srv.Close()
+		conf += be(name, "llamacpp", srv.URL, false)
+	}
+	d := newDispatcher(t, conf+"[[tier]]\nname = \"t\"\nspread = \"least-busy\"\nbackends = [\"a\", \"b\"]\n")
+	got := mcpRun(t, d,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delegate","arguments":{"prompt":"one"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"delegate","arguments":{"prompt":"two"}}}`)
+	for _, r := range got {
+		if text, isErr := toolText(t, r); isErr || !strings.Contains(text, "answer") {
+			t.Fatalf("reply = %v", r)
+		}
+	}
+	if len(got) != 2 || hits[0].Load() != 1 || hits[1].Load() != 1 {
+		t.Fatalf("replies = %d, hits = %d/%d", len(got), hits[0].Load(), hits[1].Load())
+	}
+}
+
+// A job waits for a busy endpoint instead of escalating, and a cancelled wait ends.
+func TestDelegateWaitsForSlot(t *testing.T) {
+	var hits int
+	srv := fakeServer(t, 200, "answer", &hits)
+	d := newDispatcher(t, be("a", "llamacpp", srv.URL, false)+"[[tier]]\nname = \"t\"\nbackends = [\"a\"]\n")
+	_, release, err := d.acquire(context.Background(), d.pol.Backends, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*slotPoll)
+	defer cancel()
+	if _, err := d.run(ctx, "hi", delegateOpts{}, io.Discard); !errors.Is(err, context.DeadlineExceeded) || hits != 0 {
+		t.Fatalf("err = %v, hits = %d", err, hits)
+	}
+	release()
+	if text, err := d.run(context.Background(), "hi", delegateOpts{}, io.Discard); err != nil || text != "answer" {
+		t.Fatalf("text = %q, err = %v", text, err)
 	}
 }

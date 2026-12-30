@@ -64,6 +64,7 @@ type Backend struct {
 	Credential string `toml:"credential,omitempty"`
 	Account    string `toml:"account,omitempty"`
 	PublicOnly bool   `toml:"public_only,omitempty"`
+	MaxJobs    int    `toml:"max_jobs,omitempty"` // jobs run at once; 0 means 1
 }
 
 // Tier is a user-named group of backends. Tiers are tried in file order
@@ -227,7 +228,7 @@ var allowedSpreads = map[string]bool{
 	"":                 true,
 	"ordered":          true,
 	"least-used-today": true,
-	"round-robin":      true,
+	"least-busy":       true,
 }
 
 // validRef checks reference syntax only. The message never echoes the value,
@@ -279,6 +280,9 @@ func (p Policy) Validate() error {
 				return fmt.Errorf("policy: backend[%d] (%s): class %s requires %s", i, b.Name, b.Class, f)
 			}
 		}
+		if b.MaxJobs < 0 {
+			return fmt.Errorf("policy: backend[%d] (%s): max_jobs must be >= 0", i, b.Name)
+		}
 		for _, ref := range []string{b.Credential, b.Account} {
 			if ref != "" && !validRef(ref) {
 				return fmt.Errorf("policy: backend[%d] (%s): reference must be store:NAME, env:NAME or cmd:COMMAND (never a raw secret)", i, b.Name)
@@ -306,7 +310,7 @@ func (p Policy) Validate() error {
 			return fmt.Errorf("policy: tier[%d] (%s): window must be >= 0", i, t.Name)
 		}
 		if !allowedSpreads[t.Spread] {
-			return fmt.Errorf("policy: tier[%d] (%s): spread %q not in {ordered, least-used-today, round-robin}", i, t.Name, t.Spread)
+			return fmt.Errorf("policy: tier[%d] (%s): spread %q not in {ordered, least-used-today, least-busy}", i, t.Name, t.Spread)
 		}
 		if len(t.Backends) == 0 {
 			return fmt.Errorf("policy: tier[%d] (%s): needs at least one backend", i, t.Name)
