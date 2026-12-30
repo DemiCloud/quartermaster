@@ -131,6 +131,39 @@ func (d *ladderDoc) addTier(name string) error {
 	return nil
 }
 
+// canAddClaude reports whether the ladder has no Claude tier yet.
+func (d *ladderDoc) canAddClaude() bool {
+	if d.tierIndex("claude") >= 0 {
+		return false
+	}
+	return !slices.ContainsFunc(d.P.Tiers, func(t policy.Tier) bool {
+		return slices.ContainsFunc(t.Backends, func(name string) bool {
+			i := d.backendIndex(name)
+			return i >= 0 && d.P.Backends[i].Class == "claude"
+		})
+	})
+}
+
+// addClaude appends a tier of the lower Claude models, reusing any endpoint
+// already defined for one.
+func (d *ladderDoc) addClaude() {
+	t := policy.Tier{Name: "claude"}
+	for _, model := range []string{"haiku", "sonnet"} {
+		i := slices.IndexFunc(d.P.Backends, func(b policy.Backend) bool { return b.Class == "claude" && b.Model == model })
+		if i < 0 {
+			name := "claude-" + model
+			if d.backendIndex(name) >= 0 {
+				continue // the name is taken by something else
+			}
+			d.P.Backends = append(d.P.Backends, policy.Backend{Name: name, Class: "claude", Model: model})
+			i = len(d.P.Backends) - 1
+		}
+		t.Backends = append(t.Backends, d.P.Backends[i].Name)
+	}
+	d.P.Tiers = append(d.P.Tiers, t)
+	d.Dirty = true
+}
+
 func (d *ladderDoc) renameTier(i int, name string) error {
 	name = strings.TrimSpace(name)
 	old := d.P.Tiers[i].Name

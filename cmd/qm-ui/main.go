@@ -317,7 +317,6 @@ func (w *window) runSim() {
 func (w *window) drawPolicy(c *ui.Canvas, r ui.Rect) {
 	x, y := r.X+c.Cols(8, 1), r.Y+c.Rows(8, 1)
 	rh := c.RowHeight() + c.Rows(8, 0)
-	y = text(c, "Try a tool call against the hooks: would it be allowed or denied? Nothing is run or logged.", x, y, r.W-2*c.Cols(8, 1), c.Theme().Muted) + c.Rows(8, 0)
 	w.simTool.Draw(c, x, y, min(c.Cols(120, 14), r.W-2*c.Cols(8, 1)))
 	y += rh
 	w.simArg.Draw(c, x, y, r.W-2*c.Cols(8, 1))
@@ -514,7 +513,7 @@ func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
 func (w *window) drawTable(c *ui.Canvas, body ui.Rect, i int) string {
 	pad := c.Cols(8, 1)
 	x, width := body.X+pad, body.W-2*pad
-	y := text(c, tableHelp(i), x, body.Y+c.Rows(8, 0), width, c.Theme().Muted) + c.Rows(4, 0)
+	y := body.Y + c.Rows(8, 0)
 	t := &w.tables[i]
 	t.SetFilter(w.find.Text)
 	fw := min(c.Cols(240, 30), width/2)

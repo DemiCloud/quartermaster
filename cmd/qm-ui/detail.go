@@ -130,7 +130,7 @@ func (w *window) open(tab, row int) {
 	case it.Kind == inventory.Hook:
 		w.openHook(it)
 	case fileBacked(it):
-		w.openFile(it.Name, it.Path, kindHelp[it.Kind], &it)
+		w.openFile(it.Name, it.Path, &it)
 	default:
 		d := &ui.Dialog{Title: it.Name, BodySize: ui.Size{W: 700, H: 300}}
 		ta := ui.NewTextArea(detailText(it))
@@ -140,7 +140,7 @@ func (w *window) open(tab, row int) {
 		if it.Path != "" {
 			d.Left = append(d.Left, ui.DialogButton{Label: "Open config file", Keep: true, Do: func() {
 				d.Close()
-				w.openFile(filepath.Base(it.Path), it.Path, "The file this is configured in.", nil)
+				w.openFile(filepath.Base(it.Path), it.Path, nil)
 			}})
 		}
 		d.Right = []ui.DialogButton{{Label: "Close", Default: true, Cancel: true}}
@@ -162,7 +162,7 @@ func (w *window) openHook(it inventory.Item) {
 	d.Left = w.toggleButton(it, d)
 	d.Left = append(d.Left, ui.DialogButton{Label: "Edit settings.json", Keep: true, Do: func() {
 		d.Close()
-		w.openFile("settings.json", filepath.Join(w.tgt.Claude, "settings.json"), "Claude Code settings; hooks are under \"hooks\".", nil)
+		w.openFile("settings.json", filepath.Join(w.tgt.Claude, "settings.json"), nil)
 	}})
 	d.Right = []ui.DialogButton{{Label: "Close", Default: true, Cancel: true}}
 	d.Open(w.app)
@@ -170,7 +170,7 @@ func (w *window) openHook(it inventory.Item) {
 
 // openFile shows a file in an editor that can save it.
 // it, when set, is the item the file defines.
-func (w *window) openFile(title, path, help string, it *inventory.Item) {
+func (w *window) openFile(title, path string, it *inventory.Item) {
 	text, err := inventory.ReadFile(w.tgt.Claude, path)
 	if err != nil {
 		w.app.Alert("Cannot open "+title, err.Error())
@@ -183,8 +183,7 @@ func (w *window) openFile(title, path, help string, it *inventory.Item) {
 	base := ta.Text()
 	d := &ui.Dialog{Title: title, BodySize: ui.Size{W: 900, H: 500}}
 	body := &noteBody{ta: ta}
-	note := "Edit below, then Save (Ctrl+S). The old version is backed up first."
-	body.lines = []string{help, path + "  -  " + note}
+	body.lines = []string{path}
 	save := func() {
 		if ta.Text() == base {
 			w.app.Toast("No changes")

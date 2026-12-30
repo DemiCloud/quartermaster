@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"github.com/demicloud/quartermaster/internal/policy"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -124,7 +126,7 @@ func TestPages(t *testing.T) {
 	shot("tier-added")
 
 	// The lists: Alt+Up reorders, the X removes (tiers ask first).
-	row := fmt.Sprintf("%d. extra  (no endpoint)", n+1)
+	row := fmt.Sprintf("%d. extra  (empty)", n+1)
 	if err := s.ClickText(row); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +135,7 @@ func TestPages(t *testing.T) {
 	if w.doc.P.Tiers[n-1].Name != "extra" || w.ed.tiers.Selected != n-1 {
 		t.Fatalf("move tier up: selected %d, %+v", w.ed.tiers.Selected, w.doc.P.Tiers)
 	}
-	if err := s.Invoke(ui.RoleButton, fmt.Sprintf("Remove %d. extra  (no endpoint)", n)); err != nil {
+	if err := s.Invoke(ui.RoleButton, fmt.Sprintf("Remove %d. extra  (empty)", n)); err != nil {
 		t.Fatal(err)
 	}
 	s.Frame()
@@ -151,6 +153,21 @@ func TestPages(t *testing.T) {
 		t.Fatalf("members list: %v for %+v", w.ed.members.Items, first)
 	}
 	shot("tier-members")
+	w.editEndpoint(0, "")
+	s.Frame()
+	shot("endpoint-dialog")
+	s.Key(ui.KeyEscape)
+	s.Frame()
+	// The add row under the endpoints opens a menu of what can be added.
+	s.Click(899, 337)
+	s.Frame()
+	shot("endpoint-menu")
+	if err := s.ClickText("New endpoint..."); err != nil {
+		t.Fatal(err)
+	}
+	s.Frame()
+	s.Key(ui.KeyEscape)
+	s.Frame()
 	before := len(first.Backends)
 	if err := s.Invoke(ui.RoleButton, "Remove "+w.ed.members.Items[0]); err != nil {
 		t.Fatal(err)
@@ -194,6 +211,26 @@ func TestPages(t *testing.T) {
 		t.Error("save did not change the file")
 	} else if len(got) != len(want)+1 {
 		t.Errorf("save changed more than the typed rune: %q", got)
+	}
+}
+
+func TestAddClaude(t *testing.T) {
+	d := &ladderDoc{P: policy.Default()}
+	if d.canAddClaude() {
+		t.Fatal("the default ladder has Claude tiers already")
+	}
+	d.P.Tiers = d.P.Tiers[:2]
+	d.P.Backends = d.P.Backends[:5] // claude-haiku defined, claude-sonnet not
+	if !d.canAddClaude() {
+		t.Fatal("no Claude tier, but none offered")
+	}
+	d.addClaude()
+	got := d.P.Tiers[len(d.P.Tiers)-1]
+	if got.Name != "claude" || !slices.Equal(got.Backends, []string{"claude-haiku", "claude-sonnet"}) {
+		t.Fatalf("tier: %+v", got)
+	}
+	if err := d.P.Validate(); err != nil || d.canAddClaude() {
+		t.Fatalf("after adding: %v", err)
 	}
 }
 

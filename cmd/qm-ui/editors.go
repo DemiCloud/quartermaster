@@ -19,13 +19,12 @@ type editors struct {
 	members   ui.List // the selected tier's endpoints
 	required  ui.Switch
 	spread    ui.Combo
-	assign    ui.Combo
 	endpoints ui.Table
 }
 
 func (w *window) initEditors() {
 	e := &w.ed
-	e.required.Label = "Required before Claude may start a subagent"
+	e.required.Label = "Required"
 	e.required.OnChange = func(on bool) {
 		if t := w.selTier(); t >= 0 {
 			w.doc.P.Tiers[t].Required, w.doc.Dirty = on, true
@@ -61,7 +60,7 @@ func (w *window) initEditors() {
 			w.commit()
 		}
 	}
-	e.spread.Items = []string{"in order (first that works)", "least used today", "round robin"}
+	e.spread.Items = []string{"Linear", "Least used", "Round robin"}
 	e.spread.OnChange = func(i int) {
 		if t := w.selTier(); t >= 0 && i >= 0 {
 			s := spreads[i]
@@ -72,8 +71,6 @@ func (w *window) initEditors() {
 			w.commit()
 		}
 	}
-	e.assign.Placeholder = "Choose an endpoint"
-	e.assign.Selected = -1
 	e.endpoints = ui.Table{
 		Columns: []ui.Column{
 			{Title: "Name", Width: 160}, {Title: "Type", Width: 100}, {Title: "Model", Width: 260},
@@ -168,72 +165,124 @@ func buttons(c *ui.Canvas, x, y int32, bs ...button) {
 	}
 }
 
-// editorHeader draws what every editor page starts with: the description and
-// the save bar. ok is false when there is nothing to edit.
-func (w *window) editorHeader(c *ui.Canvas, r ui.Rect, about string) (rest ui.Rect, ok bool) {
+// editorHeader draws the unsaved-edit or load-error bar, if any. ok is false
+// when there is nothing to edit.
+func (w *window) editorHeader(c *ui.Canvas, r ui.Rect) (rest ui.Rect, ok bool) {
 	th := c.Theme()
 	pad := c.Cols(12, 1)
 	x, width := r.X+pad, r.W-2*pad
-	rh := c.RowHeight() + c.Rows(10, 0)
 	y := r.Y + c.Rows(10, 1)
 	if w.doc == nil {
 		y = text(c, "Cannot load "+w.tgt.Ladder+": "+w.docErr, x, y, width, th.Error)
 		buttons(c, x, y+c.Rows(8, 1), button{"Reload", 0, w.revertDoc})
 		return r, false
 	}
-	y = text(c, about, x, y, width, th.Muted) + c.Rows(6, 0)
 	if w.doc.Dirty {
 		bx := x + c.Button("Discard changes", x, y, 0, w.revertDoc) + c.Cols(16, 2)
 		c.Text(c.Ellipsize("Not saved: "+w.saveErr, r.X+r.W-pad-bx, 13, false), bx, y+c.Rows(6, 0), 13, false, th.Error)
-		y += rh + c.Rows(6, 0)
-	} else {
-		y = text(c, "Changes are saved as you make them, to "+w.doc.Path, x, y, width, th.Faint) + c.Rows(6, 0)
+		y += c.RowHeight() + c.Rows(16, 0)
 	}
 	return ui.Rect{X: x, Y: y, W: width, H: r.Y + r.H - y - pad}, true
 }
 
+// addRow draws the placeholder that ends a list: a dashed box with a plus.
+// click gets the box's lower left corner, where a menu can open.
+func addRow(c *ui.Canvas, r ui.Rect, name string, click func(x, y int32)) {
+	th := c.Theme()
+	col := th.Faint
+	if c.Hovered(r) {
+		col = th.Accent
+	}
+	t, dash := c.Cols(1, 1), c.Cols(6, 1)
+	if t > 2 {
+		t = 1 // cell backends count in characters
+	}
+	for x := r.X; x < r.X+r.W; x += 2 * dash {
+		n := min(dash, r.X+r.W-x)
+		c.Fill(ui.Rect{X: x, Y: r.Y, W: n, H: t}, col)
+		c.Fill(ui.Rect{X: x, Y: r.Y + r.H - t, W: n, H: t}, col)
+	}
+	for y := r.Y; y < r.Y+r.H; y += 2 * dash {
+		n := min(dash, r.Y+r.H-y)
+		c.Fill(ui.Rect{X: r.X, Y: y, W: t, H: n}, col)
+		c.Fill(ui.Rect{X: r.X + r.W - t, Y: y, W: t, H: n}, col)
+	}
+	c.Text("+", r.X+(r.W-c.TextWidth("+", 18, false))/2, r.Y+(r.H-c.LineHeight(18, false))/2, 18, false, col)
+	c.Region(r, name)
+	c.HandCursor(r)
+	c.Tooltip(r, name)
+	c.OnClick(r, func(bool) { click(r.X, r.Y+r.H) })
+}
+
+// listWithAdd draws l with its add row right under the last item.
+func listWithAdd(c *ui.Canvas, l *ui.List, r ui.Rect, name string, click func(x, y int32)) {
+	gap, add := c.Rows(8, 0), c.RowHeight()+c.Rows(8, 0)
+	var h int32
+	if n := int32(len(l.Items)); n > 0 {
+		h = max(c.RowHeight(), min(n*c.RowHeight()+2, r.H-add-gap))
+		l.Draw(c, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: h})
+		h += gap
+	}
+	addRow(c, ui.Rect{X: r.X, Y: r.Y + h, W: r.W, H: add}, name, click)
+}
+
 func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
-	r, ok := w.editorHeader(c, r, "The ladder: Claude is offered the tiers from top to bottom, cheapest first. Each tier holds one or more endpoints (define them on the Endpoints tab).")
+	r, ok := w.editorHeader(c, r)
 	if !ok {
 		return
 	}
 	e, th := &w.ed, c.Theme()
 	rh := c.RowHeight() + c.Rows(10, 0)
-	lw := min(c.Cols(360, 34), r.W/2)
+	gap := c.Cols(24, 2)
+	lw := (r.W - gap) / 2
 	e.tiers.Items = e.tiers.Items[:0]
 	for i, t := range w.doc.P.Tiers {
 		s := fmt.Sprintf("%d. %s", i+1, t.Name)
 		if len(t.Backends) == 0 {
-			s += "  (no endpoint)"
+			s += "  (empty)"
 		}
 		e.tiers.Items = append(e.tiers.Items, s)
 	}
 	e.tiers.Selected = max(0, min(e.tiers.Selected, len(e.tiers.Items)-1))
-	e.tiers.Draw(c, ui.Rect{X: r.X, Y: r.Y, W: lw, H: r.H - rh})
-	buttons(c, r.X, r.Y+r.H-rh+c.Rows(6, 0), button{"Add tier", ui.ButtonAccent, w.addTier})
+	listWithAdd(c, &e.tiers, ui.Rect{X: r.X, Y: r.Y, W: lw, H: r.H}, "Add tier", func(x, y int32) {
+		if !w.doc.canAddClaude() {
+			w.addTier()
+			return
+		}
+		c.OpenMenuItems(x, y, []ui.MenuItem{
+			{Label: "Claude (Haiku, Sonnet)", Do: func() {
+				w.doc.addClaude()
+				w.ed.tiers.Selected = len(w.doc.P.Tiers) - 1
+				w.commit()
+				w.ed.endpoints.Refresh()
+			}},
+			{Label: "New tier...", Do: w.addTier},
+		})
+	})
 	t := w.selTier()
 	if t < 0 {
 		return
 	}
 
+	// Right half: the tier's options, then its endpoints.
 	tier := w.doc.P.Tiers[t]
-	x := r.X + lw + c.Cols(24, 2)
+	x := r.X + lw + gap
 	width := r.X + r.W - x
 	y := r.Y
-	c.Text("Tier: "+tier.Name, x, y, 18, true, th.Text)
+	c.Text(tier.Name, x, y, 18, true, th.Text)
 	y += rh + c.Rows(4, 0)
 	e.required.On = tier.Required // Set would call OnChange
-	e.required.Draw(c, x, y)
+	sw := e.required.Draw(c, x, y)
+	c.Tooltip(ui.Rect{X: x, Y: y, W: sw, H: c.RowHeight()}, "Claude must try this tier before starting a subagent")
 	y += rh
-	c.Text("Pick endpoint", x, y+c.Rows(6, 0), 13, false, th.Muted)
-	e.spread.Selected = max(0, slices.Index(spreads, tier.Spread))
-	e.spread.Draw(c, x+c.Cols(120, 15), y, min(c.Cols(260, 30), width-c.Cols(120, 15)))
-	y += rh + c.Rows(10, 0)
-	c.Text("Endpoints in this tier", x, y, 14, true, th.Text)
-	y += rh
-	if len(tier.Backends) == 0 {
-		y = text(c, "None yet. Assign at least one, or the ladder is not saved.", x, y, width, th.Error) + c.Rows(6, 0)
-	}
+	label := c.Cols(100, 11)
+	c.Text("Algorithm", x, y+c.Rows(6, 0), 13, false, th.Muted)
+	c.Tooltip(ui.Rect{X: x, Y: y, W: label, H: c.RowHeight()}, "How an endpoint is picked")
+	spreadY := y
+	y += rh + c.Rows(8, 0)
+	c.Fill(ui.Rect{X: x, Y: y, W: width, H: max(1, c.Rows(1, 0))}, th.Line)
+	y += c.Rows(12, 1)
+
 	e.members.Items = e.members.Items[:0]
 	for _, name := range tier.Backends {
 		desc := name
@@ -243,40 +292,35 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 		}
 		e.members.Items = append(e.members.Items, desc)
 	}
-	if n := len(tier.Backends); n > 0 {
-		h := max(c.RowHeight(), min(int32(n)*c.RowHeight()+2, r.Y+r.H-y-rh-c.Rows(10, 0)))
-		e.members.Draw(c, ui.Rect{X: x, Y: y, W: width, H: h})
-		y += h
-	}
-	y += c.Rows(10, 0)
-	var free []string
-	for _, b := range w.doc.P.Backends {
-		if !slices.Contains(tier.Backends, b.Name) {
-			free = append(free, b.Name)
+	listWithAdd(c, &e.members, ui.Rect{X: x, Y: y, W: width, H: r.Y + r.H - y}, "Add endpoint", func(mx, my int32) {
+		var items []ui.MenuItem
+		for _, b := range w.doc.P.Backends {
+			if !slices.Contains(tier.Backends, b.Name) {
+				items = append(items, ui.MenuItem{Label: b.Name, Do: func() {
+					if j := w.doc.tierIndex(tier.Name); j >= 0 {
+						w.doc.assign(j, b.Name)
+						w.commit()
+					}
+				}})
+			}
 		}
-	}
-	e.assign.Items = free
-	if e.assign.Selected >= len(free) {
-		e.assign.Selected = -1
-	}
-	cw := min(c.Cols(260, 30), width/2)
-	e.assign.Draw(c, x, y, cw)
-	var add func()
-	if s := e.assign.Selected; s >= 0 && s < len(free) {
-		add = func() {
-			w.doc.assign(t, free[s])
-			w.commit()
-			e.assign.Selected = -1
+		add := func() { w.editEndpoint(-1, tier.Name) }
+		if len(items) == 0 {
+			add()
+			return
 		}
-	}
-	buttons(c, x+cw+c.Cols(8, 1), y, button{"Assign to tier", 0, add}, button{"New endpoint...", 0, func() { w.editEndpoint(-1, tier.Name) }})
+		c.OpenMenuItems(mx, my, append(items, ui.MenuItem{Separator: true}, ui.MenuItem{Label: "New endpoint...", Do: add}))
+	})
+	// Last, so its open list is on top of the endpoints.
+	e.spread.Selected = max(0, slices.Index(spreads, tier.Spread))
+	e.spread.Draw(c, x+label, spreadY, min(c.Cols(200, 20), width-label))
 }
 
 // askName prompts for a name; apply's error keeps the dialog open.
-func (w *window) askName(title, note, value string, apply func(string) error) {
+func (w *window) askName(title, value string, apply func(string) error) {
 	f := &ui.Field{Text: value, Placeholder: "Name"}
-	body := &formBody{rows: []formRow{{label: "Name", field: f}}, note: note}
-	d := &ui.Dialog{Title: title, Body: body, BodySize: ui.Size{W: 460, H: 150}}
+	body := &formBody{rows: []formRow{{label: "Name", field: f}}}
+	d := &ui.Dialog{Title: title, Body: body, BodySize: ui.Size{W: 460, H: 100}}
 	d.Right = []ui.DialogButton{
 		{Label: "Cancel", Cancel: true},
 		{Label: "OK", Default: true, Keep: true, Do: func() {
@@ -292,7 +336,7 @@ func (w *window) askName(title, note, value string, apply func(string) error) {
 }
 
 func (w *window) addTier() {
-	w.askName("Add tier", "The new tier goes at the bottom; move it and assign endpoints afterwards.", "", func(name string) error {
+	w.askName("Add tier", "", func(name string) error {
 		if err := w.doc.addTier(name); err != nil {
 			return err
 		}
@@ -304,7 +348,7 @@ func (w *window) addTier() {
 
 func (w *window) renameTier(i int) {
 	old := w.doc.P.Tiers[i].Name
-	w.askName("Rename tier "+old, "Scripts that record attempts under \""+old+"\" must be updated to the new name.", old, func(name string) error {
+	w.askName("Rename tier "+old, old, func(name string) error {
 		if i >= len(w.doc.P.Tiers) {
 			return nil
 		}
@@ -318,7 +362,7 @@ func (w *window) renameTier(i int) {
 
 func (w *window) removeTier(i int) {
 	name := w.doc.P.Tiers[i].Name
-	w.app.ConfirmDanger("Remove tier", "Remove tier \""+name+"\" from the ladder? Its endpoints stay defined.", "Remove", func() {
+	w.app.ConfirmDanger("Remove tier", "Remove tier \""+name+"\"?", "Remove", func() {
 		if j := w.doc.tierIndex(name); j >= 0 {
 			w.doc.removeTier(j)
 			w.commit()
@@ -345,54 +389,63 @@ type formRow struct {
 	label string
 	field *ui.Field
 	combo *ui.Combo
+	hint  string      // shown on hover over the label
+	show  func() bool // nil: always
 }
 
 type check struct {
-	label string
-	on    *bool
+	label, hint string
+	on          *bool
 }
 
 // formBody is a dialog body of labelled inputs and checkboxes.
 type formBody struct {
-	rows      []formRow
-	checks    []check
-	note, err string
+	rows   []formRow
+	checks []check
+	err    string
 }
 
 func (f *formBody) Draw(c *ui.Canvas, r ui.Rect) {
 	th := c.Theme()
 	rh := c.RowHeight() + c.Rows(10, 0)
-	lw := c.Cols(130, 16)
+	lw := c.Cols(100, 12)
 	y := r.Y
+	type placed struct {
+		combo *ui.Combo
+		y     int32
+	}
+	var combos []placed
 	for _, row := range f.rows {
+		if row.show != nil && !row.show() {
+			continue
+		}
 		c.Text(row.label, r.X, y+c.Rows(6, 0), 13, false, th.Muted)
+		if row.hint != "" {
+			c.Tooltip(ui.Rect{X: r.X, Y: y, W: lw, H: c.RowHeight()}, row.hint)
+		}
 		if row.field != nil {
 			row.field.Draw(c, r.X+lw, y, r.W-lw)
 		}
+		if row.combo != nil {
+			combos = append(combos, placed{row.combo, y})
+		}
 		y += rh
 	}
-	// Combos draw after the fields so their lists open on top.
-	for i, row := range f.rows {
-		if row.combo != nil {
-			row.combo.Draw(c, r.X+lw, r.Y+int32(i)*rh, r.W-lw)
-		}
-	}
 	x := r.X
-	for i := range f.checks {
-		ck := f.checks[i]
-		if x > r.X && x+c.TextWidth(ck.label, 13, false)+c.Cols(40, 5) > r.X+r.W {
-			x, y = r.X+lw, y+rh
-		}
-		x += c.Checkbox(x, y+c.Rows(4, 0), *ck.on, ck.label, func() { *ck.on = !*ck.on }) + c.Cols(14, 2)
+	for _, ck := range f.checks {
+		w := c.Checkbox(x, y+c.Rows(4, 0), *ck.on, ck.label, func() { *ck.on = !*ck.on })
+		c.Tooltip(ui.Rect{X: x, Y: y, W: w, H: rh}, ck.hint)
+		x += w + c.Cols(14, 2)
 	}
 	if len(f.checks) > 0 {
 		y += rh
 	}
-	if f.note != "" {
-		y = text(c, f.note, r.X, y+c.Rows(4, 0), r.W, th.Muted)
-	}
 	if f.err != "" {
 		text(c, f.err, r.X, y+c.Rows(4, 0), r.W, th.Error)
+	}
+	// Combos draw last so their lists open on top.
+	for _, p := range combos {
+		p.combo.Draw(c, r.X+lw, p.y, r.W-lw)
 	}
 }
 
@@ -403,6 +456,16 @@ func (f *formBody) Event(e ui.Event) bool {
 		}
 	}
 	return false
+}
+
+// classFields lists the endpoint fields each type uses.
+var classFields = map[string][]string{
+	"claude":     {"model"},
+	"cloudflare": {"model", "credential", "account"},
+	"kaggle":     {"model"},
+	"llamacpp":   {"url", "model", "credential"},
+	"ollama":     {"url", "model"},
+	"openai":     {"url", "model", "credential"},
 }
 
 // editEndpoint adds (i < 0) or edits an endpoint. A new one is assigned to
@@ -421,27 +484,42 @@ func (w *window) editEndpoint(i int, into string) {
 	slices.Sort(classes)
 	class := &ui.Combo{Items: classes, Selected: max(0, slices.Index(classes, b.Class))}
 	field := func(v, hint string) *ui.Field { return &ui.Field{Text: v, Placeholder: hint} }
-	name := field(b.Name, "a name you choose")
-	url := field(b.URL, "http://localhost:11434 or an API base URL")
-	model := field(b.Model, "model id")
-	cred := field(b.Credential, "store:NAME, env:NAME or cmd:COMMAND (never the key itself)")
-	account := field(b.Account, "cloudflare only: store:NAME or env:NAME")
+	name := field(b.Name, "")
+	url := field(b.URL, "https://...")
+	model := field(b.Model, "")
+	cred := field(b.Credential, "store:NAME")
+	account := field(b.Account, "store:NAME")
 	public := b.PublicOnly
-	body := &formBody{
-		rows: []formRow{
-			{label: "Name", field: name}, {label: "Type", combo: class}, {label: "URL", field: url},
-			{label: "Model", field: model}, {label: "API key ref", field: cred}, {label: "Account ref", field: account},
-		},
-		checks: []check{{"Public code only (never send private repositories here)", &public}},
-		note:   "ollama needs URL and model; openai and llamacpp need URL; cloudflare needs model, key and account; claude needs model (haiku, sonnet, ...).",
+	// used reports whether the chosen type has this field; a value the
+	// endpoint already had stays visible while its type is unchanged.
+	used := func(key, had string) func() bool {
+		return func() bool {
+			cl := classes[class.Selected]
+			return slices.Contains(classFields[cl], key) || had != "" && cl == b.Class
+		}
 	}
-	d := &ui.Dialog{Title: title, Body: body, BodySize: ui.Size{W: 720, H: 380}}
+	const ref = "store:NAME, env:NAME or cmd:COMMAND, never the key itself"
+	rows := []formRow{
+		{label: "Name", field: name}, {label: "Type", combo: class},
+		{label: "URL", field: url, show: used("url", b.URL)},
+		{label: "Model", field: model, show: used("model", b.Model)},
+		{label: "API key", field: cred, hint: ref, show: used("credential", b.Credential)},
+		{label: "Account", field: account, hint: ref, show: used("account", b.Account)},
+	}
+	body := &formBody{rows: rows, checks: []check{{"Public only", "Check if this endpoint must not see private code", &public}}}
+	d := &ui.Dialog{Title: title, Body: body, BodySize: ui.Size{W: 560, H: 300}}
 	d.Right = []ui.DialogButton{
 		{Label: "Cancel", Cancel: true},
 		{Label: "OK", Default: true, Keep: true, Do: func() {
+			value := func(row int) string {
+				if rows[row].show() {
+					return strings.TrimSpace(rows[row].field.Text)
+				}
+				return ""
+			}
 			nb := policy.Backend{
-				Name: name.Text, Class: classes[class.Selected], URL: strings.TrimSpace(url.Text), Model: strings.TrimSpace(model.Text),
-				Credential: strings.TrimSpace(cred.Text), Account: strings.TrimSpace(account.Text), PublicOnly: public,
+				Name: name.Text, Class: classes[class.Selected], URL: value(2), Model: value(3),
+				Credential: value(4), Account: value(5), PublicOnly: public,
 			}
 			if err := w.doc.putBackend(w.doc.backendIndex(old), nb); err != nil {
 				body.err = err.Error()
@@ -459,7 +537,7 @@ func (w *window) editEndpoint(i int, into string) {
 }
 
 func (w *window) drawEndpoints(c *ui.Canvas, r ui.Rect) {
-	r, ok := w.editorHeader(c, r, "Endpoints are the places work can be sent: a local model server, a hosted API, or a Claude model. Add them here, then assign them on the Delegation Ladder tab.")
+	r, ok := w.editorHeader(c, r)
 	if !ok {
 		return
 	}
@@ -470,7 +548,7 @@ func (w *window) drawEndpoints(c *ui.Canvas, r ui.Rect) {
 		i := t.Cursor()
 		edit, remove = func() { w.editEndpoint(i, "") }, func() { w.removeEndpoint(i) }
 	}
-	buttons(c, r.X, r.Y, button{"Add endpoint", ui.ButtonAccent, func() { w.editEndpoint(-1, "") }}, button{"Edit", 0, edit}, button{"Remove", ui.ButtonDanger, remove})
+	buttons(c, r.X, r.Y, button{"Add", ui.ButtonAccent, func() { w.editEndpoint(-1, "") }}, button{"Edit", 0, edit}, button{"Remove", ui.ButtonDanger, remove})
 	t.Draw(c, ui.Rect{X: r.X, Y: r.Y + rh, W: r.W, H: r.H - rh})
 }
 
@@ -482,7 +560,7 @@ func (w *window) editorEvent(tab int, e ui.Event) bool {
 	if tab == tabEndpoints {
 		return w.ed.endpoints.Event(e)
 	}
-	if w.ed.spread.Event(e) || w.ed.assign.Event(e) || w.ed.required.Event(e) {
+	if w.ed.spread.Event(e) || w.ed.required.Event(e) {
 		return true
 	}
 	// Both lists see every event: a click in one takes the keyboard from the other.
