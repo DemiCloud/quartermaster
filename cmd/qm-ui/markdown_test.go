@@ -27,19 +27,8 @@ func TestHighlightMarkdown(t *testing.T) {
 		var got []string
 		for i, spans := range highlightMarkdown(lines) {
 			r, parts := []rune(lines[i]), []string{}
-			at := 0
 			for _, s := range spans {
-				if s.From != at {
-					t.Errorf("%q: gap or overlap at rune %d", lines[i], at)
-				}
-				at = s.To
-				if s.Kind == ui.TokenPlain {
-					continue
-				}
 				parts = append(parts, fmt.Sprintf("%s:%s", names[s.Kind], strings.TrimSuffix(string(r[s.From:s.To]), " ")))
-			}
-			if at != len(r) {
-				t.Errorf("%q: covered %d of %d runes", lines[i], at, len(r))
 			}
 			got = append(got, strings.Join(parts, " "))
 		}

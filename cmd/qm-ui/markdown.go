@@ -8,6 +8,8 @@ import (
 	"github.com/DemiCloud/DemiGlass/ui"
 )
 
+// This replaces DemiGlass's own "markdown", which has no front matter,
+// comments, bold or bare URLs.
 func init() { ui.RegisterLanguage("markdown", highlightMarkdown, ".md", ".markdown") }
 
 var (
@@ -92,26 +94,6 @@ func highlightMarkdown(lines []string) [][]ui.Token {
 				}
 			}
 		}
-	}
-	for i, l := range lines {
-		out[i] = fillPlain(out[i], utf8.RuneCountInString(l))
-	}
-	return out
-}
-
-// fillPlain adds plain tokens over the gaps in a line of n runes. DemiGlass
-// (v0.50.0) documents uncovered runes as drawn plain but does not draw them.
-func fillPlain(spans []ui.Token, n int) []ui.Token {
-	var out []ui.Token
-	at := 0
-	for _, s := range spans {
-		if s.From > at {
-			out = append(out, ui.Token{From: at, To: s.From, Kind: ui.TokenPlain})
-		}
-		out, at = append(out, s), s.To
-	}
-	if n > at {
-		out = append(out, ui.Token{From: at, To: n, Kind: ui.TokenPlain})
 	}
 	return out
 }
