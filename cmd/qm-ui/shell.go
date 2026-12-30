@@ -91,7 +91,14 @@ func (w *window) copyRows(t *ui.Table, selectedOnly bool) {
 func (w *window) viewMenu() []ui.MenuItem {
 	var items []ui.MenuItem
 	for i, title := range w.tabs.Titles {
-		i := i
+		if i == front {
+			var subs []ui.MenuItem
+			for j, t := range w.config.Titles {
+				subs = append(subs, ui.MenuItem{Label: t, Radio: true, Checked: w.page() == front+j, Do: func() { w.show(front + j) }})
+			}
+			items = append(items, ui.MenuItem{Label: title, Sub: subs})
+			continue
+		}
 		items = append(items, ui.MenuItem{Label: title, Radio: true, Checked: i == w.tabs.Selected, Do: func() { w.tabs.Select(i) }})
 	}
 	if t := w.table(); t != nil {

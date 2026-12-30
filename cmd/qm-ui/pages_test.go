@@ -81,8 +81,11 @@ func TestPages(t *testing.T) {
 			}
 		}
 	}
-	for i := range w.tabs.Titles {
-		w.tabs.Select(i)
+	for i := range len(w.tabs.Titles) + len(w.config.Titles) - 1 {
+		w.show(i)
+		if w.page() != i {
+			t.Fatalf("show(%d) is on page %d", i, w.page())
+		}
 		shot(fmt.Sprintf("tab-%02d", i))
 	}
 	if w.doc == nil || w.doc.Dirty {
@@ -141,7 +144,17 @@ func TestPages(t *testing.T) {
 		t.Fatalf("trash can must take the endpoint out of the tier: %+v", w.doc.P.Tiers[0])
 	}
 
-	w.tabs.Select(front)
+	// A click on a sub-tab reaches the Config tab's own tab bar.
+	w.show(front)
+	s.Frame()
+	if err := s.ClickText("Plugins"); err != nil {
+		t.Fatal(err)
+	}
+	if w.page() != front+1 {
+		t.Fatalf("click on a sub-tab: page %d", w.page())
+	}
+
+	w.show(front)
 	w.open(0, 0)
 	shot("hook-dialog")
 	s.Key(ui.KeyEscape)
@@ -150,7 +163,7 @@ func TestPages(t *testing.T) {
 		if k.title != "Skills" {
 			continue
 		}
-		w.tabs.Select(front + i)
+		w.show(front + i)
 		w.open(i, 0)
 	}
 	shot("skill-editor")

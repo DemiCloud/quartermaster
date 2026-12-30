@@ -21,13 +21,13 @@ import (
 	"github.com/demicloud/quartermaster/internal/version"
 )
 
-// The tabs: these pages, then one table per inventory kind, the four log
-// tables, and Simulate.
+// Pages are numbered flat: these, then one table per inventory kind, the four
+// log tables, and Simulate. The inventory tables are sub-tabs of one Config tab.
 const (
 	tabOverview = iota
 	tabTiers
 	tabEndpoints
-	front // index of the first table tab
+	front // the first inventory page, and the Config tab's place in the tab bar
 )
 
 var kinds = []struct{ title, kind string }{
@@ -71,7 +71,7 @@ func tableHelp(i int) string {
 
 type window struct {
 	app             *ui.App
-	tabs            ui.Tabs
+	tabs, config    ui.Tabs // config: the sub-tabs of the Config tab
 	menu            ui.MenuBar
 	title           ui.TitleBar
 	find            ui.Field
@@ -112,14 +112,14 @@ func claudeDir() string {
 
 func (w *window) init() {
 	w.find.Placeholder = "Filter"
-	w.tabs.Titles = []string{"Overview", "Tiers", "Endpoints"}
+	w.tabs.Titles = []string{"Overview", "Tiers", "Endpoints", "Config"}
 	w.initEditors()
 	w.tables = make([]ui.Table, len(kinds)+4)
 	w.rows = make([][][4]string, len(kinds))
 	w.rowItems = make([][]inventory.Item, len(kinds))
 	for i, k := range kinds {
 		i := i
-		w.tabs.Titles = append(w.tabs.Titles, k.title)
+		w.config.Titles = append(w.config.Titles, k.title)
 		w.tables[i] = ui.Table{
 			Columns: []ui.Column{
 				{Title: "Name", Width: 240},
@@ -236,12 +236,34 @@ func (w *window) init() {
 	w.discover()
 }
 
-// simTab is the index of the Simulate tab.
-func simTab() int { return front + len(kinds) + len(logTables) }
+// page is the shown page's number.
+func (w *window) page() int {
+	switch s := w.tabs.Selected; {
+	case s < front:
+		return s
+	case s == front:
+		return front + w.config.Selected
+	default:
+		return s + len(kinds) - 1
+	}
+}
 
-// tableIdx is the table behind the selected tab, or -1 on a page.
+// show switches to page p.
+func (w *window) show(p int) {
+	switch {
+	case p < front:
+		w.tabs.Select(p)
+	case p < front+len(kinds):
+		w.config.Select(p - front)
+		w.tabs.Select(front)
+	default:
+		w.tabs.Select(p - len(kinds) + 1)
+	}
+}
+
+// tableIdx is the table behind the shown page, or -1 if it has none.
 func (w *window) tableIdx() int {
-	if i := w.tabs.Selected - front; i >= 0 && i < len(w.tables) {
+	if i := w.page() - front; i >= 0 && i < len(w.tables) {
 		return i
 	}
 	return -1
@@ -409,6 +431,9 @@ func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
 	r = ui.Rect{X: r.X, Y: r.Y + th, W: r.W, H: r.H - th}
 	parts := ui.Down(r, 0, ui.Flex(1), ui.Fixed(w.bar.Height(c)))
 	body := w.tabs.Draw(c, parts[0])
+	if w.tabs.Selected == front {
+		body = w.config.Draw(c, body)
+	}
 
 	status := "Updated " + w.loaded.Format("15:04:05") + " from " + w.tgt.Name
 	switch i := w.tableIdx(); {
@@ -502,7 +527,7 @@ func (w *window) Event(e ui.Event) bool {
 			}
 		}
 	}
-	if w.tabs.Event(e) {
+	if w.tabs.Event(e) || w.tabs.Selected == front && w.config.Event(e) {
 		return true
 	}
 	switch i := w.tableIdx(); {

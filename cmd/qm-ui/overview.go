@@ -96,7 +96,7 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 		on, all := enabledOf(w.items, kind)
 		return fmt.Sprintf("%d / %d", on, all)
 	}
-	sel := func(tab int) func() { return func() { w.tabs.Select(tab) } }
+	sel := func(tab int) func() { return func() { w.show(tab) } }
 	tableTab := func(kind string) func() {
 		for i, k := range kinds {
 			if k.kind == kind {
