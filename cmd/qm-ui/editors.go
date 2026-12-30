@@ -46,11 +46,28 @@ func (w *window) initEditors() {
 			w.commit()
 		}
 	}
+	// member is the endpoint on row i of the selected tier; -1 for none.
+	member := func(i int) int {
+		if t := w.selTier(); t >= 0 && i >= 0 && i < len(w.doc.P.Tiers[t].Backends) {
+			return w.doc.backendIndex(w.doc.P.Tiers[t].Backends[i])
+		}
+		return -1
+	}
 	e.members.OnEdit = func(i int) {
-		if t := w.selTier(); t >= 0 && i < len(w.doc.P.Tiers[t].Backends) {
-			if k := w.doc.backendIndex(w.doc.P.Tiers[t].Backends[i]); k >= 0 {
-				w.editEndpoint(k, "")
-			}
+		if k := member(i); k >= 0 {
+			w.renameEndpoint(k)
+		}
+	}
+	e.members.OnMenu = func(i int) []ui.MenuItem {
+		k := member(i)
+		if k < 0 {
+			return nil
+		}
+		return []ui.MenuItem{{Label: "&Details...", Do: func() { w.editEndpoint(k, "") }}}
+	}
+	e.members.OnActivate = func(i int) {
+		if k := member(i); k >= 0 {
+			w.editEndpoint(k, "")
 		}
 	}
 	e.members.OnRemove = func(i int) {
@@ -356,6 +373,24 @@ func (w *window) renameTier(i int) {
 			return err
 		}
 		w.commit()
+		return nil
+	})
+}
+
+func (w *window) renameEndpoint(i int) {
+	old := w.doc.P.Backends[i].Name
+	w.askName("Rename endpoint "+old, old, func(name string) error {
+		j := w.doc.backendIndex(old)
+		if j < 0 {
+			return nil
+		}
+		b := w.doc.P.Backends[j]
+		b.Name = name
+		if err := w.doc.putBackend(j, b); err != nil {
+			return err
+		}
+		w.commit()
+		w.ed.endpoints.Refresh()
 		return nil
 	})
 }
