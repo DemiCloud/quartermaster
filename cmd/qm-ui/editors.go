@@ -63,6 +63,7 @@ func (w *window) initEditors() {
 		}
 	}
 	e.tiers.AddLabel = "Add tier"
+	e.tiers.AddOutline = ui.OutlineDashed
 	e.tiers.OnAdd = func() {
 		e.addingTier = true
 		addBlank(&e.tiers)
@@ -89,6 +90,7 @@ func (w *window) initEditors() {
 		})
 	}
 	e.spare.AddLabel = "New endpoint"
+	e.spare.AddOutline = ui.OutlineDashed
 	e.spare.OnAdd = func() {
 		e.addingSpare = true
 		addBlank(&e.spare)
