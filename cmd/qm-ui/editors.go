@@ -13,13 +13,18 @@ import (
 
 var spreads = []string{"ordered", "least-used-today", "round-robin"}
 
-// editors is the widget state of the Tiers and Endpoints pages.
+// editors is the widget state of the Delegation Ladder page.
 type editors struct {
-	tiers     ui.List
-	members   ui.List // the selected tier's endpoints
-	required  ui.Switch
-	spread    ui.Combo
-	endpoints ui.Table
+	tiers    ui.List
+	members  ui.List // the selected tier's endpoints
+	required ui.Switch
+	spread   ui.Combo
+
+	spare     ui.List // endpoints in no tier
+	spareName []string
+	dropZone  ui.Rect // where the selected tier's endpoints are
+	drag      string  // the spare endpoint being dragged
+	dragOver  bool
 }
 
 func (w *window) initEditors() {
@@ -39,7 +44,6 @@ func (w *window) initEditors() {
 		w.doc.moveTier(from, to)
 		w.commit()
 	}
-	e.members.Selected = -1
 	e.members.OnMove = func(from, to int) {
 		if t := w.selTier(); t >= 0 {
 			w.doc.moveBackend(t, from, to)
@@ -53,21 +57,49 @@ func (w *window) initEditors() {
 		}
 		return -1
 	}
-	e.members.OnEdit = func(i int) {
-		if k := member(i); k >= 0 {
-			w.renameEndpoint(k)
+	spare := func(i int) int {
+		if i >= 0 && i < len(e.spareName) {
+			return w.doc.backendIndex(e.spareName[i])
+		}
+		return -1
+	}
+	for _, l := range []struct {
+		list     *ui.List
+		endpoint func(int) int
+	}{{&e.members, member}, {&e.spare, spare}} {
+		edit := func(i int) {
+			if k := l.endpoint(i); k >= 0 {
+				w.editEndpoint(k, "")
+			}
+		}
+		l.list.Selected = -1
+		l.list.OnActivate = edit
+		l.list.OnEdit = func(i int) {
+			if k := l.endpoint(i); k >= 0 {
+				w.renameEndpoint(k)
+			}
+		}
+		l.list.OnMenu = func(i int) []ui.MenuItem {
+			k := l.endpoint(i)
+			if k < 0 {
+				return nil
+			}
+			name := w.doc.P.Backends[k].Name
+			items := []ui.MenuItem{{Label: "&Details...", Do: func() { edit(i) }}, {Separator: true}}
+			for _, t := range w.doc.P.Tiers {
+				if !slices.Contains(t.Backends, name) {
+					items = append(items, ui.MenuItem{Label: "Move to " + t.Name, Do: func() { w.moveTo(t.Name, name) }})
+				}
+			}
+			return items
 		}
 	}
-	e.members.OnMenu = func(i int) []ui.MenuItem {
-		k := member(i)
-		if k < 0 {
-			return nil
-		}
-		return []ui.MenuItem{{Label: "&Details...", Do: func() { w.editEndpoint(k, "") }}}
-	}
-	e.members.OnActivate = func(i int) {
-		if k := member(i); k >= 0 {
-			w.editEndpoint(k, "")
+	// Unassigned endpoints have no order; this is for the grip, which says the
+	// row can be dragged.
+	e.spare.OnMove = func(int, int) {}
+	e.spare.OnRemove = func(i int) {
+		if k := spare(i); k >= 0 {
+			w.removeEndpoint(k)
 		}
 	}
 	e.members.OnRemove = func(i int) {
@@ -88,31 +120,6 @@ func (w *window) initEditors() {
 			w.commit()
 		}
 	}
-	e.endpoints = ui.Table{
-		Columns: []ui.Column{
-			{Title: "Name", Width: 160}, {Title: "Type", Width: 100}, {Title: "Model", Width: 260},
-			{Title: "URL", Width: 300}, {Title: "Used by tiers", Width: 200},
-		},
-		Len: func() int {
-			if w.doc == nil {
-				return 0
-			}
-			return len(w.doc.P.Backends)
-		},
-		Cell: func(r, c int) string {
-			b := w.doc.P.Backends[r]
-			return [5]string{b.Name, b.Class, dash(b.Model), dash(b.URL), dash(strings.Join(w.doc.usedBy(b.Name), ", "))}[c]
-		},
-		Key:         func(r int) string { return w.doc.P.Backends[r].Name },
-		Placeholder: "No endpoints",
-		OnActivate:  func(r int) { w.editEndpoint(r, "") },
-		OnMenu: func(r int) []ui.MenuItem {
-			return []ui.MenuItem{
-				{Label: "&Edit...", Do: func() { w.editEndpoint(r, "") }},
-				{Label: "&Remove...", Do: func() { w.removeEndpoint(r) }},
-			}
-		},
-	}
 }
 
 // setDoc shows a freshly read ladder, unless there are unsaved edits.
@@ -121,7 +128,6 @@ func (w *window) setDoc(d *ladderDoc, problem string) {
 		return
 	}
 	w.doc, w.docErr, w.saveErr = d, problem, ""
-	w.ed.endpoints.Refresh()
 }
 
 func (w *window) selTier() int {
@@ -202,14 +208,8 @@ func (w *window) editorHeader(c *ui.Canvas, r ui.Rect) (rest ui.Rect, ok bool) {
 	return ui.Rect{X: x, Y: y, W: width, H: r.Y + r.H - y - pad}, true
 }
 
-// addRow draws the placeholder that ends a list: a dashed box with a plus.
-// click gets the box's lower left corner, where a menu can open.
-func addRow(c *ui.Canvas, r ui.Rect, name string, click func(x, y int32)) {
-	th := c.Theme()
-	col := th.Faint
-	if c.Hovered(r) {
-		col = th.Accent
-	}
+// dashed outlines r.
+func dashed(c *ui.Canvas, r ui.Rect, col ui.RGBA) {
 	t, dash := c.Cols(1, 1), c.Cols(6, 1)
 	if t > 2 {
 		t = 1 // cell backends count in characters
@@ -224,6 +224,17 @@ func addRow(c *ui.Canvas, r ui.Rect, name string, click func(x, y int32)) {
 		c.Fill(ui.Rect{X: r.X, Y: y, W: t, H: n}, col)
 		c.Fill(ui.Rect{X: r.X + r.W - t, Y: y, W: t, H: n}, col)
 	}
+}
+
+// addRow draws the placeholder that ends a list: a dashed box with a plus.
+// click gets the box's lower left corner, where a menu can open.
+func addRow(c *ui.Canvas, r ui.Rect, name string, click func(x, y int32)) {
+	th := c.Theme()
+	col := th.Faint
+	if c.Hovered(r) {
+		col = th.Accent
+	}
+	dashed(c, r, col)
 	c.Text("+", r.X+(r.W-c.TextWidth("+", 18, false))/2, r.Y+(r.H-c.LineHeight(18, false))/2, 18, false, col)
 	c.Region(r, name)
 	c.HandCursor(r)
@@ -231,8 +242,9 @@ func addRow(c *ui.Canvas, r ui.Rect, name string, click func(x, y int32)) {
 	c.OnClick(r, func(bool) { click(r.X, r.Y+r.H) })
 }
 
-// listWithAdd draws l with its add row right under the last item.
-func listWithAdd(c *ui.Canvas, l *ui.List, r ui.Rect, name string, click func(x, y int32)) {
+// listWithAdd draws l with its add row right under the last item, and returns
+// the y below that row.
+func listWithAdd(c *ui.Canvas, l *ui.List, r ui.Rect, name string, click func(x, y int32)) int32 {
 	gap, add := c.Rows(8, 0), c.RowHeight()+c.Rows(8, 0)
 	var h int32
 	if n := int32(len(l.Items)); n > 0 {
@@ -241,6 +253,7 @@ func listWithAdd(c *ui.Canvas, l *ui.List, r ui.Rect, name string, click func(x,
 		h += gap
 	}
 	addRow(c, ui.Rect{X: r.X, Y: r.Y + h, W: r.W, H: add}, name, click)
+	return r.Y + h + add
 }
 
 func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
@@ -261,7 +274,7 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 		e.tiers.Items = append(e.tiers.Items, s)
 	}
 	e.tiers.Selected = max(0, min(e.tiers.Selected, len(e.tiers.Items)-1))
-	listWithAdd(c, &e.tiers, ui.Rect{X: r.X, Y: r.Y, W: lw, H: r.H}, "Add tier", func(x, y int32) {
+	ly := listWithAdd(c, &e.tiers, ui.Rect{X: r.X, Y: r.Y, W: lw, H: r.H / 2}, "Add tier", func(x, y int32) {
 		if !w.doc.canAddClaude() {
 			w.addTier()
 			return
@@ -271,11 +284,21 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 				w.doc.addClaude()
 				w.ed.tiers.Selected = len(w.doc.P.Tiers) - 1
 				w.commit()
-				w.ed.endpoints.Refresh()
 			}},
 			{Label: "New tier...", Do: w.addTier},
 		})
 	})
+	ly += c.Rows(20, 1)
+	c.Text("Unassigned", r.X, ly, 13, true, th.Muted)
+	ly += rh
+	e.spareName = w.doc.unassigned()
+	e.spare.Items = e.spare.Items[:0]
+	for _, name := range e.spareName {
+		e.spare.Items = append(e.spare.Items, w.describe(name))
+	}
+	listWithAdd(c, &e.spare, ui.Rect{X: r.X, Y: ly, W: lw, H: r.Y + r.H - ly}, "New endpoint", func(int32, int32) { w.editEndpoint(-1, "") })
+
+	e.dropZone = ui.Rect{}
 	t := w.selTier()
 	if t < 0 {
 		return
@@ -302,35 +325,41 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 
 	e.members.Items = e.members.Items[:0]
 	for _, name := range tier.Backends {
-		desc := name
-		if k := w.doc.backendIndex(name); k >= 0 {
-			b := w.doc.P.Backends[k]
-			desc = fmt.Sprintf("%s  (%s %s)", name, b.Class, b.Model)
-		}
-		e.members.Items = append(e.members.Items, desc)
+		e.members.Items = append(e.members.Items, w.describe(name))
 	}
-	listWithAdd(c, &e.members, ui.Rect{X: x, Y: y, W: width, H: r.Y + r.H - y}, "Add endpoint", func(mx, my int32) {
-		var items []ui.MenuItem
-		for _, b := range w.doc.P.Backends {
-			if !slices.Contains(tier.Backends, b.Name) {
-				items = append(items, ui.MenuItem{Label: b.Name, Do: func() {
-					if j := w.doc.tierIndex(tier.Name); j >= 0 {
-						w.doc.assign(j, b.Name)
-						w.commit()
-					}
-				}})
-			}
-		}
-		add := func() { w.editEndpoint(-1, tier.Name) }
-		if len(items) == 0 {
-			add()
-			return
-		}
-		c.OpenMenuItems(mx, my, append(items, ui.MenuItem{Separator: true}, ui.MenuItem{Label: "New endpoint...", Do: add}))
-	})
+	e.dropZone = ui.Rect{X: x, Y: y, W: width, H: r.Y + r.H - y}
+	if n := int32(len(tier.Backends)); n > 0 {
+		e.members.Draw(c, ui.Rect{X: x, Y: y, W: width, H: min(n*c.RowHeight()+2, e.dropZone.H)})
+	} else {
+		box := ui.Rect{X: x, Y: y, W: width, H: c.RowHeight() + c.Rows(8, 0)}
+		dashed(c, box, th.Faint)
+		c.Tooltip(box, "Drag an endpoint here")
+	}
+	if e.dragOver {
+		dashed(c, e.dropZone, th.Accent)
+	}
 	// Last, so its open list is on top of the endpoints.
 	e.spread.Selected = max(0, slices.Index(spreads, tier.Spread))
 	e.spread.Draw(c, x+label, spreadY, min(c.Cols(200, 20), width-label))
+}
+
+// describe is an endpoint's row text.
+func (w *window) describe(name string) string {
+	k := w.doc.backendIndex(name)
+	if k < 0 {
+		return name
+	}
+	b := w.doc.P.Backends[k]
+	return fmt.Sprintf("%s  (%s %s)", name, b.Class, b.Model)
+}
+
+// moveTo puts an endpoint in the tier named tier.
+func (w *window) moveTo(tier, endpoint string) {
+	if j := w.doc.tierIndex(tier); j >= 0 {
+		w.doc.assign(j, endpoint)
+		w.ed.members.Selected, w.ed.spare.Selected = -1, -1
+		w.commit()
+	}
 }
 
 // askName prompts for a name; apply's error keeps the dialog open.
@@ -390,7 +419,6 @@ func (w *window) renameEndpoint(i int) {
 			return err
 		}
 		w.commit()
-		w.ed.endpoints.Refresh()
 		return nil
 	})
 }
@@ -415,7 +443,6 @@ func (w *window) removeEndpoint(i int) {
 		if j := w.doc.backendIndex(name); j >= 0 {
 			w.doc.removeBackend(j)
 			w.commit()
-			w.ed.endpoints.Refresh()
 		}
 	})
 }
@@ -504,7 +531,7 @@ var classFields = map[string][]string{
 }
 
 // editEndpoint adds (i < 0) or edits an endpoint. A new one is assigned to
-// the tier named into, if any; membership is otherwise managed on Tiers only.
+// the tier named into, if any.
 func (w *window) editEndpoint(i int, into string) {
 	if w.doc == nil {
 		return
@@ -564,42 +591,57 @@ func (w *window) editEndpoint(i int, into string) {
 				w.doc.assign(t, strings.TrimSpace(nb.Name))
 			}
 			w.commit()
-			w.ed.endpoints.Refresh()
 			w.app.Post(d.Close)
 		}},
 	}
 	d.Open(w.app)
 }
 
-func (w *window) drawEndpoints(c *ui.Canvas, r ui.Rect) {
-	r, ok := w.editorHeader(c, r)
-	if !ok {
-		return
-	}
-	t := &w.ed.endpoints
-	rh := c.RowHeight() + c.Rows(10, 0)
-	var edit, remove func()
-	if len(t.Selected()) > 0 {
-		i := t.Cursor()
-		edit, remove = func() { w.editEndpoint(i, "") }, func() { w.removeEndpoint(i) }
-	}
-	buttons(c, r.X, r.Y, button{"Add", ui.ButtonAccent, func() { w.editEndpoint(-1, "") }}, button{"Edit", 0, edit}, button{"Remove", ui.ButtonDanger, remove})
-	t.Draw(c, ui.Rect{X: r.X, Y: r.Y + rh, W: r.W, H: r.H - rh})
-}
-
-// editorEvent routes input on the Tiers (tab 1) and Endpoints pages.
-func (w *window) editorEvent(tab int, e ui.Event) bool {
+// editorEvent routes input on the Delegation Ladder page.
+func (w *window) editorEvent(e ui.Event) bool {
 	if w.doc == nil {
 		return false
 	}
-	if tab == tabEndpoints {
-		return w.ed.endpoints.Event(e)
-	}
-	if w.ed.spread.Event(e) || w.ed.required.Event(e) {
+	ed := &w.ed
+	if ed.spread.Event(e) || ed.required.Event(e) {
 		return true
 	}
-	// Both lists see every event: a click in one takes the keyboard from the other.
-	tiers := w.ed.tiers.Event(e)
-	members := w.ed.members.Event(e)
-	return tiers || members
+	// Every list sees every event: a click in one takes the keyboard from the others.
+	tiers := ed.tiers.Event(e)
+	members := ed.members.Event(e)
+	if e.Kind == ui.EventMouseDown {
+		ed.spare.Selected = -1 // so that dragSpare sees which row was pressed
+	}
+	spare := ed.spare.Event(e)
+	w.dragSpare(e, spare)
+	return tiers || members || spare
+}
+
+// dragSpare drops a row dragged out of the unassigned list onto the selected
+// tier's endpoints. used says the list took the event.
+func (w *window) dragSpare(e ui.Event, used bool) {
+	ed := &w.ed
+	over := func() bool {
+		z := ed.dropZone
+		return e.X >= z.X && e.X < z.X+z.W && e.Y >= z.Y && e.Y < z.Y+z.H
+	}
+	switch e.Kind {
+	case ui.EventMouseDown:
+		ed.drag, ed.dragOver = "", false
+		// A press on a row selects it; a press on its buttons does not.
+		if i := ed.spare.Selected; used && e.Button == 1 && i >= 0 && i < len(ed.spareName) {
+			ed.drag = ed.spareName[i]
+		}
+	case ui.EventMouseMove:
+		if on := ed.drag != "" && over(); on != ed.dragOver {
+			ed.dragOver = on
+			w.app.Invalidate()
+		}
+	case ui.EventMouseUp:
+		name := ed.drag
+		ed.drag, ed.dragOver = "", false
+		if t := w.selTier(); name != "" && t >= 0 && over() {
+			w.moveTo(w.doc.P.Tiers[t].Name, name)
+		}
+	}
 }

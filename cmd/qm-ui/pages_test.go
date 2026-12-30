@@ -158,23 +158,32 @@ func TestPages(t *testing.T) {
 	shot("endpoint-dialog")
 	s.Key(ui.KeyEscape)
 	s.Frame()
-	// The add row under the endpoints opens a menu of what can be added.
-	s.Click(899, 337)
-	s.Frame()
-	shot("endpoint-menu")
-	if err := s.ClickText("New endpoint..."); err != nil {
-		t.Fatal(err)
-	}
-	s.Frame()
-	s.Key(ui.KeyEscape)
-	s.Frame()
+	// The X returns an endpoint to Unassigned; dragging it back assigns it.
 	before := len(first.Backends)
+	name := first.Backends[0]
 	if err := s.Invoke(ui.RoleButton, "Remove "+w.ed.members.Items[0]); err != nil {
 		t.Fatal(err)
 	}
 	s.Frame()
-	if len(w.doc.P.Tiers[0].Backends) != before-1 {
+	if len(w.doc.P.Tiers[0].Backends) != before-1 || !slices.Contains(w.doc.unassigned(), name) {
 		t.Fatalf("the X must take the endpoint out of the tier: %+v", w.doc.P.Tiers[0])
+	}
+	shot("unassigned")
+	seen, ok := s.Find(w.describe(name))
+	if !ok {
+		t.Fatalf("no unassigned row for %s", name)
+	}
+	zone := w.ed.dropZone
+	for _, e := range []ui.Event{
+		{Kind: ui.EventMouseDown, X: seen.Rect.X + 2, Y: seen.Rect.Y + 2, Button: 1},
+		{Kind: ui.EventMouseMove, X: zone.X + 20, Y: zone.Y + 20},
+		{Kind: ui.EventMouseUp, X: zone.X + 20, Y: zone.Y + 20, Button: 1},
+	} {
+		w.editorEvent(e)
+		s.Frame()
+	}
+	if !slices.Contains(w.doc.P.Tiers[0].Backends, name) || len(w.doc.unassigned()) != 0 {
+		t.Fatalf("drag must assign %s: %+v, unassigned %v", name, w.doc.P.Tiers[0], w.doc.unassigned())
 	}
 
 	// The same for the Config tab.

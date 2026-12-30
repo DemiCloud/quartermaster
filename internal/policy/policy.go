@@ -287,6 +287,7 @@ func (p Policy) Validate() error {
 	}
 
 	tiers := make(map[string]bool, len(p.Tiers))
+	owner := make(map[string]string, len(p.Backends)) // backend -> its tier
 	for i, t := range p.Tiers {
 		if t.Name == "" {
 			return fmt.Errorf("policy: tier[%d]: name must not be empty", i)
@@ -310,15 +311,14 @@ func (p Policy) Validate() error {
 		if len(t.Backends) == 0 {
 			return fmt.Errorf("policy: tier[%d] (%s): needs at least one backend", i, t.Name)
 		}
-		in := make(map[string]bool, len(t.Backends))
 		for _, name := range t.Backends {
 			if !backends[name] {
 				return fmt.Errorf("policy: tier[%d] (%s): unknown backend %q", i, t.Name, name)
 			}
-			if in[name] {
-				return fmt.Errorf("policy: tier[%d] (%s): backend %q listed twice", i, t.Name, name)
+			if in, ok := owner[name]; ok {
+				return fmt.Errorf("policy: tier[%d] (%s): backend %q is already in tier %q", i, t.Name, name, in)
 			}
-			in[name] = true
+			owner[name] = t.Name
 		}
 	}
 

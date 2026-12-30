@@ -80,7 +80,10 @@ func TestSaveAsYouGoAndZoom(t *testing.T) {
 	if !w.doc.Dirty || w.saveErr == "" || len(onDisk()) != n {
 		t.Fatalf("draft: dirty %v, error %q, file %v", w.doc.Dirty, w.saveErr, onDisk())
 	}
-	w.doc.assign(n, w.doc.P.Backends[0].Name)
+	if err := w.doc.putBackend(-1, policy.Backend{Name: "more", Class: "claude", Model: "haiku"}); err != nil {
+		t.Fatal(err)
+	}
+	w.doc.assign(n, "more")
 	w.commit()
 	if w.doc.Dirty || w.saveErr != "" || !slices.Contains(onDisk(), "extra") {
 		t.Fatalf("after assign: dirty %v, error %q, file %v", w.doc.Dirty, w.saveErr, onDisk())

@@ -109,7 +109,8 @@ func TestMarkersCustomTiers(t *testing.T) {
 	t.Setenv("QM_POLICY", pf)
 	body := "[[backend]]\nname = \"box\"\nclass = \"llamacpp\"\nurl = \"http://192.0.2.1:8080\"\n" +
 		"[[tier]]\nname = \"garage\"\nbackends = [\"box\"]\nrequired = true\nwindow = \"5m\"\n" +
-		"[[tier]]\nname = \"spare\"\nbackends = [\"box\"]\n"
+		"[[backend]]\nname = \"box2\"\nclass = \"llamacpp\"\nurl = \"http://192.0.2.2:8080\"\n" +
+		"[[tier]]\nname = \"spare\"\nbackends = [\"box2\"]\n"
 	os.WriteFile(pf, []byte(body), 0o600)
 	m := markers()
 	if len(m.Required) != 1 || m.Required[0].Name != "garage" || m.Required[0].Window.Minutes() != 5 {

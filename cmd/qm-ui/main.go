@@ -26,7 +26,6 @@ import (
 const (
 	tabOverview = iota
 	tabTiers
-	tabEndpoints
 	front // the first inventory page, and the Config tab's place in the tab bar
 )
 
@@ -128,7 +127,7 @@ func init() {
 
 func (w *window) init() {
 	w.find.Placeholder = "Filter"
-	w.tabs.Titles = []string{"Overview", "Delegation Ladder", "Endpoints", "Config", "History", "Simulate"}
+	w.tabs.Titles = []string{"Overview", "Delegation Ladder", "Config", "History", "Simulate"}
 	w.initEditors()
 	w.tables = make([]ui.Table, len(kinds)+4)
 	w.rows = make([][][4]string, len(kinds))
@@ -492,8 +491,6 @@ func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
 		w.drawOverview(c, body)
 	case w.tabs.Selected == tabTiers:
 		w.drawTiers(c, body)
-	case w.tabs.Selected == tabEndpoints:
-		w.drawEndpoints(c, body)
 	default:
 		w.drawPolicy(c, body)
 		status = "qm policy simulate: dry run, nothing is logged"
@@ -587,8 +584,8 @@ func (w *window) Event(e ui.Event) bool {
 		return w.tables[i].Event(e)
 	case w.page() == tabOverview:
 		return w.scroll.Event(e) || w.charts.event(e)
-	case w.tabs.Selected == tabTiers || w.tabs.Selected == tabEndpoints:
-		return w.editorEvent(w.tabs.Selected, e)
+	case w.tabs.Selected == tabTiers:
+		return w.editorEvent(e)
 	}
 	return false
 }

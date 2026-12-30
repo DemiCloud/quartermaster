@@ -102,13 +102,17 @@ model = "haiku"
 name = "b"
 class = "claude"
 model = "sonnet"
+[[backend]]
+name = "c"
+class = "claude"
+model = "opus"
 
 [[tier]]
 name = "second-named-first"
 backends = ["b", "a"]
 [[tier]]
 name = "last"
-backends = ["a"]
+backends = ["c"]
 `
 	got, err := Parse(strings.NewReader(doc))
 	if err != nil {

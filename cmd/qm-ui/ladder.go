@@ -216,10 +216,14 @@ func (d *ladderDoc) moveBackend(tier, from, to int) {
 	d.Dirty = move(d.P.Tiers[tier].Backends, from, to) || d.Dirty
 }
 
-// assign adds an endpoint to the end of a tier; unassign removes it.
+// assign moves an endpoint to the end of a tier; unassign removes it. An
+// endpoint is in one tier at most.
 func (d *ladderDoc) assign(tier int, backend string) {
 	t := &d.P.Tiers[tier]
 	if !slices.Contains(t.Backends, backend) {
+		for i := range d.P.Tiers {
+			d.unassign(i, backend)
+		}
 		t.Backends = append(t.Backends, backend)
 		d.Dirty = true
 	}
@@ -272,6 +276,17 @@ func (d *ladderDoc) removeBackend(i int) {
 	}
 	d.P.Backends = slices.Delete(d.P.Backends, i, i+1)
 	d.Dirty = true
+}
+
+// unassigned names the endpoints no tier uses.
+func (d *ladderDoc) unassigned() []string {
+	var out []string
+	for _, b := range d.P.Backends {
+		if len(d.usedBy(b.Name)) == 0 {
+			out = append(out, b.Name)
+		}
+	}
+	return out
 }
 
 // usedBy names the tiers that include an endpoint.
