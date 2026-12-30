@@ -560,6 +560,9 @@ func (w *window) editEndpoint(i int, newName string) {
 		title, old = "Endpoint "+b.Name, b.Name
 	}
 	classes := policy.Classes()
+	// A kaggle endpoint cannot answer a request, so it is not offered; one
+	// already in the file keeps its type.
+	classes = slices.DeleteFunc(classes, func(c string) bool { return c == "kaggle" && b.Class != c })
 	slices.Sort(classes)
 	class := &ui.Combo{Items: classes, Selected: max(0, slices.Index(classes, b.Class))}
 	field := func(v, hint string) *ui.Field { return &ui.Field{Text: v, Placeholder: hint} }
