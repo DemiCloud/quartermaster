@@ -175,6 +175,33 @@ func TestPages(t *testing.T) {
 	shot("endpoint-dialog")
 	s.Key(ui.KeyEscape)
 	s.Frame()
+	// A Claude endpoint picks its model from a list.
+	ci := slices.IndexFunc(w.doc.P.Backends, func(b policy.Backend) bool { return b.Class == "claude" })
+	was := w.doc.P.Backends[ci].Model
+	w.editEndpoint(ci, "")
+	s.Frame()
+	var box ui.Node
+	for _, n := range s.Nodes() {
+		if n.Role == ui.RoleEdit && n.Value == claudeLabel(was) {
+			box = n
+		}
+	}
+	s.Click(box.R.X+box.R.W-8, box.R.Y+box.R.H/2) // the arrow
+	shot("claude-model-list")
+	if err := s.ClickText("claude-sonnet-5-5"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClickText("OK"); err != nil {
+		t.Fatal(err)
+	}
+	s.Frame()
+	if got := w.doc.P.Backends[ci].Model; got != "claude-sonnet-5-5" {
+		t.Fatalf("model after picking: %q", got)
+	}
+	w.doc.P.Backends[ci].Model = was
+	w.doc.Dirty = true
+	w.commit()
+	s.Frame()
 	// The X returns an endpoint to Unassigned; dragging it back assigns it.
 	before := len(first.Backends)
 	name := first.Backends[0]
@@ -316,5 +343,18 @@ func TestDailyCalls(t *testing.T) {
 	}
 	if v := by["local"]; len(by) != 1 || v[0] != 1 || v[days-1] != 1 {
 		t.Errorf("calls: %v", by)
+	}
+}
+
+func TestClaudeCombo(t *testing.T) {
+	for _, tc := range []struct{ model, shown string }{
+		{"haiku", "haiku · latest"},
+		{"claude-opus-5-5", "claude-opus-5-5"},
+		{"my-model", "my-model"},
+		{"", ""},
+	} {
+		if got := claudeCombo(tc.model).Text(); got != tc.shown {
+			t.Errorf("claudeCombo(%q) shows %q, want %q", tc.model, got, tc.shown)
+		}
 	}
 }

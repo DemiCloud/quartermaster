@@ -453,9 +453,8 @@ func (w *window) endpointCells(name string) []ui.ListCell {
 	b := w.doc.P.Backends[k]
 	var cells []ui.ListCell
 	model := b.Model
-	// A bare family name is an alias that follows its newest version.
-	if b.Class == "claude" && slices.Contains([]string{"fable", "haiku", "opus", "sonnet"}, model) {
-		model += " · latest"
+	if b.Class == "claude" {
+		model = claudeLabel(model)
 	}
 	for _, t := range []string{b.Class, model} {
 		cells = append(cells, ui.ListCell{Text: t, Chip: t != ""})
@@ -561,12 +560,46 @@ func (f *formBody) Draw(c *ui.Canvas, r ui.Rect) {
 }
 
 func (f *formBody) Event(e ui.Event) bool {
+	// Every shown list sees every event: a click in one ends the edit in the others.
+	used := false
 	for _, row := range f.rows {
-		if row.combo != nil && row.combo.Event(e) {
-			return true
+		if row.combo != nil && (row.show == nil || row.show()) {
+			used = row.combo.Event(e) || used
 		}
 	}
-	return false
+	return used
+}
+
+// The Claude model list offers the family aliases, then the pinned versions that are neither deprecated nor limited access. Any
+// other name can be typed.
+var claudeAliases = []string{"haiku", "sonnet", "opus", "fable"}
+
+var claudeVersions = []string{
+	"claude-haiku-5-5", "claude-haiku-4-5-20251001",
+	"claude-sonnet-5-6", "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6",
+	"claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6",
+	"claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
+}
+
+// latest marks an alias, which follows the newest version of its family.
+const latest = " · latest"
+
+// claudeLabel is how a Claude model name reads.
+func claudeLabel(model string) string {
+	if slices.Contains(claudeAliases, model) {
+		return model + latest
+	}
+	return model
+}
+
+func claudeCombo(model string) *ui.Combo {
+	var items []string
+	for _, m := range append(slices.Clone(claudeAliases), claudeVersions...) {
+		items = append(items, claudeLabel(m))
+	}
+	cb := &ui.Combo{Items: items, Mode: ui.ComboEdit, Groups: map[int]string{len(claudeAliases): ""}}
+	cb.SetText(claudeLabel(model))
+	return cb
 }
 
 // classFields lists the endpoint fields each type uses.
@@ -600,6 +633,11 @@ func (w *window) editEndpoint(i int, newName string) {
 	name := field(b.Name, "")
 	url := field(b.URL, "https://...")
 	model := field(b.Model, "")
+	claude := claudeCombo("")
+	if b.Class == "claude" {
+		claude = claudeCombo(b.Model)
+	}
+	isClaude := func() bool { return classes[class.Selected] == "claude" }
 	cred := field(b.Credential, "store:NAME")
 	account := field(b.Account, "store:NAME")
 	public := b.PublicOnly
@@ -614,8 +652,9 @@ func (w *window) editEndpoint(i int, newName string) {
 	const ref = "store:NAME, env:NAME or cmd:COMMAND, never the key itself"
 	rows := []formRow{
 		{label: "Name", field: name}, {label: "Type", combo: class},
+		{label: "Model", combo: claude, show: isClaude},
 		{label: "URL", field: url, show: used("url", b.URL)},
-		{label: "Model", field: model, show: used("model", b.Model)},
+		{label: "Model", field: model, show: func() bool { return !isClaude() && used("model", b.Model)() }},
 		{label: "API key", field: cred, hint: ref, show: used("credential", b.Credential)},
 		{label: "Account", field: account, hint: ref, show: used("account", b.Account)},
 	}
@@ -631,8 +670,11 @@ func (w *window) editEndpoint(i int, newName string) {
 				return ""
 			}
 			nb := policy.Backend{
-				Name: name.Text, Class: classes[class.Selected], URL: value(2), Model: value(3),
-				Credential: value(4), Account: value(5), PublicOnly: public,
+				Name: name.Text, Class: classes[class.Selected], URL: value(3), Model: value(4),
+				Credential: value(5), Account: value(6), PublicOnly: public,
+			}
+			if isClaude() {
+				nb.Model = strings.TrimSuffix(strings.TrimSpace(claude.Text()), latest)
 			}
 			if err := w.doc.putBackend(w.doc.backendIndex(old), nb); err != nil {
 				body.err = err.Error()
