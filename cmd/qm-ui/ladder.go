@@ -144,11 +144,11 @@ func (d *ladderDoc) canAddClaude() bool {
 	})
 }
 
-// addClaude appends a tier of the lower Claude models, reusing any endpoint
+// addClaude appends a tier of Claude models, cheapest first, reusing any endpoint
 // already defined for one.
 func (d *ladderDoc) addClaude() {
 	t := policy.Tier{Name: "claude"}
-	for _, model := range []string{"haiku", "sonnet"} {
+	for _, model := range []string{"haiku", "sonnet", "opus"} {
 		i := slices.IndexFunc(d.P.Backends, func(b policy.Backend) bool { return b.Class == "claude" && b.Model == model })
 		if i < 0 {
 			name := "claude-" + model

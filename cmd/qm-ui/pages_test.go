@@ -294,7 +294,7 @@ func TestAddClaude(t *testing.T) {
 	}
 	d.addClaude()
 	got := d.P.Tiers[len(d.P.Tiers)-1]
-	if got.Name != "claude" || !slices.Equal(got.Backends, []string{"claude-haiku", "claude-sonnet"}) {
+	if got.Name != "claude" || !slices.Equal(got.Backends, []string{"claude-haiku", "claude-sonnet", "claude-opus"}) {
 		t.Fatalf("tier: %+v", got)
 	}
 	if err := d.P.Validate(); err != nil || d.canAddClaude() {

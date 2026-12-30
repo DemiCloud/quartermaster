@@ -16,6 +16,8 @@ func (w *window) menus() []ui.Menu {
 			{Label: "&Target", Sub: w.targetMenu()},
 			{Label: "&Install qm hooks...", Do: func() { w.confirmHooks("install") }},
 			{Label: "&Uninstall qm hooks...", Do: func() { w.confirmHooks("uninstall") }},
+			{Label: "Install Claude &agents...", Do: func() { w.confirmAgents(true) }},
+			{Label: "Re&move Claude agents...", Do: func() { w.confirmAgents(false) }},
 			{Separator: true},
 			{Label: "&Quit", Do: w.quit},
 		}},

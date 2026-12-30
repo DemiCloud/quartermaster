@@ -78,8 +78,6 @@ func (w *window) initEditors() {
 				if err := w.doc.renameTier(i, name); err != nil {
 					return err
 				}
-			case name == "claude" && w.doc.canAddClaude():
-				w.doc.addClaude()
 			default:
 				if err := w.doc.addTier(name); err != nil {
 					return err
@@ -377,6 +375,15 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 	top := listHeight(c, &e.tiers, r.H/2)
 	e.tiers.Draw(c, ui.Rect{X: r.X, Y: r.Y, W: lw, H: top})
 	ly := r.Y + top
+	if w.doc.canAddClaude() {
+		ly += c.Rows(8, 1)
+		c.Button("Add Claude tier", r.X, ly, 0, func() {
+			w.doc.addClaude()
+			e.tiers.Selected = len(w.doc.P.Tiers) - 1
+			w.commit()
+		})
+		ly += c.RowHeight()
+	}
 	ly += c.Rows(20, 1)
 	c.Text("Unassigned", r.X, ly, 13, true, th.Muted)
 	ly += c.LineHeight(13, true) + c.Rows(8, 1)
