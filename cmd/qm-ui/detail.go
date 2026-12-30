@@ -30,6 +30,9 @@ type noteBody struct {
 	lines []string
 	ta    *ui.TextArea
 	save  func()
+	// code, when set, owns ta and is recoloured after edits.
+	code    *ui.CodeBlock
+	colored string
 }
 
 func (b *noteBody) Draw(c *ui.Canvas, r ui.Rect) {
@@ -45,6 +48,13 @@ func (b *noteBody) Draw(c *ui.Canvas, r ui.Rect) {
 			y += lh
 		}
 		y += c.Rows(4, 0)
+	}
+	if b.code != nil {
+		// The library colours on Set only, not as the user types.
+		if now := b.ta.Text(); now != b.colored {
+			b.code.SetLang(b.code.Lang())
+			b.colored = now
+		}
 	}
 	if b.ta != nil {
 		b.ta.Draw(c, ui.Rect{X: r.X, Y: y, W: r.W, H: r.Y + r.H - y})
@@ -177,12 +187,13 @@ func (w *window) openFile(title, path, help string, it *inventory.Item) {
 		return
 	}
 	orig := []byte(text)
-	ta := ui.NewTextArea(text)
+	code := ui.NewCodeBlock(text, ui.LangForFile(path))
+	ta := &code.TextArea
 	base := ta.Text()
 	editable := w.tgt.Kind == target.Local
 	ta.ReadOnly = !editable
 	d := &ui.Dialog{Title: title, BodySize: ui.Size{W: 900, H: 500}}
-	body := &noteBody{ta: ta}
+	body := &noteBody{ta: ta, code: code, colored: base}
 	note := "Read-only: only files on the Local target can be edited."
 	if editable {
 		note = "Edit below, then Save (Ctrl+S). The old version is backed up first."

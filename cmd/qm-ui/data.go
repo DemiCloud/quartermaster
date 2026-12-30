@@ -94,14 +94,6 @@ func fileBacked(it inventory.Item) bool {
 	return false
 }
 
-// viewLang is the highlight language for a file name; markdown stays plain.
-func viewLang(path string, lookup func(string) string) string {
-	if strings.EqualFold(filepath.Ext(path), ".md") {
-		return ""
-	}
-	return lookup(path)
-}
-
 // detailText is what Enter shows for an item that has no file of its own.
 func detailText(it inventory.Item) string {
 	var b strings.Builder

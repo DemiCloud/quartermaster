@@ -267,16 +267,6 @@ func TestRowActions(t *testing.T) {
 	}
 }
 
-func TestViewLang(t *testing.T) {
-	lookup := func(string) string { return "json" }
-	if got := viewLang("CLAUDE.md", lookup); got != "" {
-		t.Errorf("markdown = %q", got)
-	}
-	if got := viewLang("settings.json", lookup); got != "json" {
-		t.Errorf("json = %q", got)
-	}
-}
-
 func TestSetEnabledHooks(t *testing.T) {
 	dir := t.TempDir()
 	claude, state := filepath.Join(dir, "claude"), filepath.Join(dir, "state")
