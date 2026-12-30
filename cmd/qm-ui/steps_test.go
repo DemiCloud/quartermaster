@@ -119,3 +119,29 @@ func TestSaveAsYouGoAndZoom(t *testing.T) {
 		t.Fatal("still zoomed")
 	}
 }
+
+func TestLadderSteps(t *testing.T) {
+	p := policy.Policy{
+		Backends: []policy.Backend{{Name: "box", Class: "ollama"}, {Name: "h", Class: "claude"}, {Name: "s", Class: "claude"}},
+	}
+	tier := func(name string, backends ...string) policy.Tier { return policy.Tier{Name: name, Backends: backends} }
+	for _, tc := range []struct {
+		tiers []policy.Tier
+		want  []string
+	}{
+		{[]policy.Tier{tier("local", "box"), tier("haiku", "h"), tier("sonnet", "s")}, []string{"local", "claude"}},
+		{[]policy.Tier{tier("haiku", "h"), tier("local", "box"), tier("sonnet", "s")}, []string{"haiku", "local", "sonnet"}},
+		{[]policy.Tier{tier("mixed", "box", "h"), tier("sonnet", "s")}, []string{"mixed", "sonnet"}},
+		{[]policy.Tier{tier("claude", "box"), tier("haiku", "h"), tier("sonnet", "s")}, []string{"claude", "haiku", "sonnet"}},
+		{[]policy.Tier{tier("new"), tier("empty")}, []string{"new", "empty"}},
+	} {
+		p.Tiers = tc.tiers
+		var got []string
+		for _, s := range ladderSteps(p) {
+			got = append(got, s.name)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("ladderSteps(%v) = %q, want %q", tc.tiers, got, tc.want)
+		}
+	}
+}

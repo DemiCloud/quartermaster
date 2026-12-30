@@ -86,20 +86,13 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 		{Label: "Successful delegations", Value: fmt.Sprint(ok), Delta: "last 14 days", OnClick: deleg},
 		{Label: "Failed delegations", Value: fmt.Sprint(failed), Delta: "last 14 days", OnClick: deleg},
 		{Label: "Skipped tiers", Value: fmt.Sprint(skipped), Delta: "last 14 days", OnClick: deleg},
-		{Label: "Hooks enabled", Value: ratio(inventory.Hook), OnClick: tableTab(inventory.Hook)},
-		{Label: "Plugins enabled", Value: ratio(inventory.Plugin), OnClick: tableTab(inventory.Plugin)},
-		{Label: "Skills enabled", Value: ratio(inventory.Skill), OnClick: tableTab(inventory.Skill)},
 	}
-	cols := 3
-	if width >= 6*c.Cols(165, 18) {
-		cols = 6
-	}
-	tw := (width - int32(cols-1)*gap) / int32(cols)
+	tw := (width - 2*gap) / 3
 	th := tiles[0].Height(c)
 	for i := range tiles {
-		tiles[i].Draw(c, ui.Rect{X: x + int32(i%cols)*(tw+gap), Y: y + int32(i/cols)*(th+gap), W: tw, H: th})
+		tiles[i].Draw(c, ui.Rect{X: x + int32(i)*(tw+gap), Y: y, W: tw, H: th})
 	}
-	y += int32((len(tiles)+cols-1)/cols) * (th + gap)
+	y += th + gap
 
 	lh := c.LineHeight(13, false) + c.Rows(5, 0)
 	// card draws a titled card of content height h at x, y and returns its height.
@@ -149,7 +142,7 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 
 	ch := &w.charts
 	if ch.day == "" {
-		y += chart("Delegation calls per day, by ladder step (click a day to zoom in)", "Nothing has been delegated in the last 14 days.", x, y, width, c.Rows(190, 10), &ch.daily)
+		y += chart("Delegations per day (click a day to zoom in)", "Nothing has been delegated in the last 14 days.", x, y, width, c.Rows(190, 10), &ch.daily)
 	} else {
 		bw := c.Cols(120, 16)
 		c.Button("All 14 days", x+width-bw, y, 0, func() { ch.zoomTo("") })
@@ -166,6 +159,12 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 	ry += chart("Outcomes by supervisor", "No delegation runs yet.", right, ry, half, flat(&ch.sups), &ch.sups)
 
 	y = max(ly, ry)
+	// Switched-on configuration, one quiet line below the delegation figures.
+	bx := x
+	for _, k := range []struct{ name, kind string }{{"Hooks", inventory.Hook}, {"Plugins", inventory.Plugin}, {"Skills", inventory.Skill}} {
+		bx += c.Button(k.name+" "+ratio(k.kind), bx, y, 0, tableTab(k.kind)) + gap
+	}
+	y += c.RowHeight() + gap
 	c.Text(c.Ellipsize("Log: "+w.tgt.Log, width, 13, false), x, y, 13, false, c.Theme().Muted)
 	y += lh
 

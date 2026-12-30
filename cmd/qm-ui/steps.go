@@ -29,6 +29,36 @@ func stepColor(i int) ui.RGBA {
 	return stepColors[i]
 }
 
+// claudeStep names the step that joins neighbouring Claude tiers.
+const claudeStep = "claude"
+
+// step is one rung of the ladder as the Overview shows and charts it.
+type step struct {
+	name  string
+	tiers []policy.Tier
+}
+
+// ladderSteps is the ladder in the order it is tried. Neighbouring tiers that
+// only call Claude models are one step: they differ by model, not by kind.
+func ladderSteps(p policy.Policy) []step {
+	claudeOnly := func(t policy.Tier) bool {
+		return len(t.Backends) > 0 && !slices.ContainsFunc(t.Backends, func(n string) bool {
+			return !slices.ContainsFunc(p.Backends, func(b policy.Backend) bool { return b.Name == n && b.Class == "claude" })
+		})
+	}
+	taken := slices.ContainsFunc(p.Tiers, func(t policy.Tier) bool { return t.Name == claudeStep })
+	var out []step
+	for i, t := range p.Tiers {
+		if n := len(out); n > 0 && !taken && claudeOnly(t) && claudeOnly(p.Tiers[i-1]) {
+			out[n-1].name = claudeStep
+			out[n-1].tiers = append(out[n-1].tiers, t)
+			continue
+		}
+		out = append(out, step{name: t.Name, tiers: []policy.Tier{t}})
+	}
+	return out
+}
+
 // stepOf is the ladder tier a logged call belongs to. The log names what was
 // called: a tier, an endpoint, a provider or "claude-sub".
 func stepOf(e dlog.Event, p policy.Policy) string {
@@ -67,8 +97,15 @@ func (w *window) regroup() {
 	ev, order := w.ev, []string(nil)
 	if w.doc != nil {
 		ev = byStep(ev, w.doc.P)
-		for _, t := range w.doc.P.Tiers {
-			order = append(order, t.Name)
+		for _, s := range ladderSteps(w.doc.P) {
+			order = append(order, s.name)
+			for _, t := range s.tiers {
+				for i := range ev {
+					if ev[i].Tier == t.Name {
+						ev[i].Tier = s.name
+					}
+				}
+			}
 		}
 	}
 	w.steps = tierRows(ev)
