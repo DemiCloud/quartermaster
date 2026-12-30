@@ -20,6 +20,10 @@ type editors struct {
 	required ui.Switch
 	spread   ui.Combo
 
+	// "+" appends a blank row that is named in place.
+	addingTier, addingSpare bool
+	nameErr                 string // why the typed name was refused
+
 	spare     ui.List // endpoints in no tier
 	spareName []string
 	dropZone  ui.Rect // where the selected tier's endpoints are
@@ -37,12 +41,60 @@ func (w *window) initEditors() {
 		}
 	}
 	e.tiers.OnChange = func(int) { e.members.Selected = -1 }
-	e.tiers.OnActivate = w.renameTier
-	e.tiers.OnEdit = w.renameTier
-	e.tiers.OnRemove = w.removeTier
+	for _, l := range []*ui.List{&e.tiers, &e.members, &e.spare} {
+		l.Borderless = true
+		l.OnCancel = func(int) { e.nameErr = "" }
+	}
+	// tier reports whether row i is a tier, not the one being added.
+	tier := func(i int) bool { return w.doc != nil && i >= 0 && i < len(w.doc.P.Tiers) }
+	renameTier := func(i int) {
+		if tier(i) {
+			e.tiers.Edit(i, w.doc.P.Tiers[i].Name)
+		}
+	}
+	e.tiers.OnActivate = renameTier
+	e.tiers.OnEdit = renameTier
+	e.tiers.OnRemove = func(i int) {
+		if tier(i) {
+			w.removeTier(i)
+		}
+	}
 	e.tiers.OnMove = func(from, to int) {
-		w.doc.moveTier(from, to)
-		w.commit()
+		if tier(from) && tier(to) {
+			w.doc.moveTier(from, to)
+			w.commit()
+		}
+	}
+	e.tiers.AddLabel = "Add tier"
+	e.tiers.OnAdd = func() {
+		e.addingTier = true
+		addBlank(&e.tiers)
+	}
+	e.tiers.OnRename = func(i int, name string) bool {
+		return w.named(name, func(name string) error {
+			switch {
+			case tier(i):
+				if name == w.doc.P.Tiers[i].Name {
+					return nil
+				}
+				if err := w.doc.renameTier(i, name); err != nil {
+					return err
+				}
+			case name == "claude" && w.doc.canAddClaude():
+				w.doc.addClaude()
+			default:
+				if err := w.doc.addTier(name); err != nil {
+					return err
+				}
+			}
+			w.commit()
+			return nil
+		})
+	}
+	e.spare.AddLabel = "New endpoint"
+	e.spare.OnAdd = func() {
+		e.addingSpare = true
+		addBlank(&e.spare)
 	}
 	e.members.OnMove = func(from, to int) {
 		if t := w.selTier(); t >= 0 {
@@ -76,8 +128,26 @@ func (w *window) initEditors() {
 		l.list.OnActivate = edit
 		l.list.OnEdit = func(i int) {
 			if k := l.endpoint(i); k >= 0 {
-				w.renameEndpoint(k)
+				l.list.Edit(i, w.doc.P.Backends[k].Name)
 			}
+		}
+		l.list.OnRename = func(i int, name string) bool {
+			k := l.endpoint(i)
+			return w.named(name, func(name string) error {
+				if k < 0 {
+					return w.newEndpoint(name)
+				}
+				b := w.doc.P.Backends[k]
+				if name == b.Name {
+					return nil
+				}
+				b.Name = name
+				if err := w.doc.putBackend(k, b); err != nil {
+					return err
+				}
+				w.commit()
+				return nil
+			})
 		}
 		l.list.OnMenu = func(i int) []ui.MenuItem {
 			k := l.endpoint(i)
@@ -110,6 +180,7 @@ func (w *window) initEditors() {
 		}
 	}
 	e.spread.Items = []string{"Linear", "Least used", "Round robin"}
+	e.spread.Hints = []string{"Always the first that works", "The one used least today", "Each in turn"}
 	e.spread.OnChange = func(i int) {
 		if t := w.selTier(); t >= 0 && i >= 0 {
 			s := spreads[i]
@@ -226,34 +297,39 @@ func dashed(c *ui.Canvas, r ui.Rect, col ui.RGBA) {
 	}
 }
 
-// addRow draws the placeholder that ends a list: a dashed box with a plus.
-// click gets the box's lower left corner, where a menu can open.
-func addRow(c *ui.Canvas, r ui.Rect, name string, click func(x, y int32)) {
-	th := c.Theme()
-	col := th.Faint
-	if c.Hovered(r) {
-		col = th.Accent
-	}
-	dashed(c, r, col)
-	c.Text("+", r.X+(r.W-c.TextWidth("+", 18, false))/2, r.Y+(r.H-c.LineHeight(18, false))/2, 18, false, col)
-	c.Region(r, name)
-	c.HandCursor(r)
-	c.Tooltip(r, name)
-	c.OnClick(r, func(bool) { click(r.X, r.Y+r.H) })
+// addBlank appends a row to l and opens it for typing.
+func addBlank(l *ui.List) {
+	l.Items = append(l.Items, "")
+	l.Edit(len(l.Items)-1, "")
 }
 
-// listWithAdd draws l with its add row right under the last item, and returns
-// the y below that row.
-func listWithAdd(c *ui.Canvas, l *ui.List, r ui.Rect, name string, click func(x, y int32)) int32 {
-	gap, add := c.Rows(8, 0), c.RowHeight()+c.Rows(8, 0)
-	var h int32
-	if n := int32(len(l.Items)); n > 0 {
-		h = max(c.RowHeight(), min(n*c.RowHeight()+2, r.H-add-gap))
-		l.Draw(c, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: h})
-		h += gap
+// named applies a name typed into a row; an empty one changes nothing. It
+// reports false, keeping the field open, if the name was refused.
+func (w *window) named(name string, apply func(string) error) bool {
+	w.ed.nameErr = ""
+	if name = strings.TrimSpace(name); name == "" || w.doc == nil {
+		return true
 	}
-	addRow(c, ui.Rect{X: r.X, Y: r.Y + h, W: r.W, H: add}, name, click)
-	return r.Y + h + add
+	if err := apply(name); err != nil {
+		w.ed.nameErr = err.Error()
+		return false
+	}
+	return true
+}
+
+// newEndpoint asks for the rest of a new endpoint, which needs at least a type.
+func (w *window) newEndpoint(name string) error {
+	if w.doc.backendIndex(name) >= 0 {
+		return fmt.Errorf("endpoint %q already exists", name)
+	}
+	// Posted: the list is still closing its field.
+	w.app.Post(func() { w.editEndpoint(-1, name) })
+	return nil
+}
+
+// listHeight is what a list with an add row takes, up to limit.
+func listHeight(c *ui.Canvas, l *ui.List, limit int32) int32 {
+	return max(c.RowHeight(), min(int32(len(l.Items)+1)*c.RowHeight(), limit))
 }
 
 func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
@@ -265,6 +341,11 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 	rh := c.RowHeight() + c.Rows(10, 0)
 	gap := c.Cols(24, 2)
 	lw := (r.W - gap) / 2
+	e.addingTier = e.addingTier && e.tiers.Editing() >= 0
+	e.addingSpare = e.addingSpare && e.spare.Editing() >= 0
+	if e.tiers.Editing() < 0 && e.members.Editing() < 0 && e.spare.Editing() < 0 {
+		e.nameErr = ""
+	}
 	e.tiers.Items = e.tiers.Items[:0]
 	for i, t := range w.doc.P.Tiers {
 		s := fmt.Sprintf("%d. %s", i+1, t.Name)
@@ -273,30 +354,28 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 		}
 		e.tiers.Items = append(e.tiers.Items, s)
 	}
+	if e.addingTier {
+		e.tiers.Items = append(e.tiers.Items, "")
+	}
 	e.tiers.Selected = max(0, min(e.tiers.Selected, len(e.tiers.Items)-1))
-	ly := listWithAdd(c, &e.tiers, ui.Rect{X: r.X, Y: r.Y, W: lw, H: r.H / 2}, "Add tier", func(x, y int32) {
-		if !w.doc.canAddClaude() {
-			w.addTier()
-			return
-		}
-		c.OpenMenuItems(x, y, []ui.MenuItem{
-			{Label: "Claude (Haiku, Sonnet)", Do: func() {
-				w.doc.addClaude()
-				w.ed.tiers.Selected = len(w.doc.P.Tiers) - 1
-				w.commit()
-			}},
-			{Label: "New tier...", Do: w.addTier},
-		})
-	})
+	top := listHeight(c, &e.tiers, r.H/2)
+	e.tiers.Draw(c, ui.Rect{X: r.X, Y: r.Y, W: lw, H: top})
+	ly := r.Y + top
 	ly += c.Rows(20, 1)
 	c.Text("Unassigned", r.X, ly, 13, true, th.Muted)
-	ly += rh
+	ly += c.LineHeight(13, true) + c.Rows(8, 1)
 	e.spareName = w.doc.unassigned()
 	e.spare.Items = e.spare.Items[:0]
 	for _, name := range e.spareName {
 		e.spare.Items = append(e.spare.Items, w.describe(name))
 	}
-	listWithAdd(c, &e.spare, ui.Rect{X: r.X, Y: ly, W: lw, H: r.Y + r.H - ly}, "New endpoint", func(int32, int32) { w.editEndpoint(-1, "") })
+	if e.addingSpare {
+		e.spare.Items = append(e.spare.Items, "")
+	}
+	e.spare.Draw(c, ui.Rect{X: r.X, Y: ly, W: lw, H: listHeight(c, &e.spare, r.Y+r.H-ly)})
+	if e.nameErr != "" {
+		c.Text(c.Ellipsize(e.nameErr, lw, 13, false), r.X, r.Y+r.H-c.LineHeight(13, false), 13, false, th.Error)
+	}
 
 	e.dropZone = ui.Rect{}
 	t := w.selTier()
@@ -329,7 +408,7 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 	}
 	e.dropZone = ui.Rect{X: x, Y: y, W: width, H: r.Y + r.H - y}
 	if n := int32(len(tier.Backends)); n > 0 {
-		e.members.Draw(c, ui.Rect{X: x, Y: y, W: width, H: min(n*c.RowHeight()+2, e.dropZone.H)})
+		e.members.Draw(c, ui.Rect{X: x, Y: y, W: width, H: min(n*c.RowHeight(), e.dropZone.H)})
 	} else {
 		box := ui.Rect{X: x, Y: y, W: width, H: c.RowHeight() + c.Rows(8, 0)}
 		dashed(c, box, th.Faint)
@@ -360,67 +439,6 @@ func (w *window) moveTo(tier, endpoint string) {
 		w.ed.members.Selected, w.ed.spare.Selected = -1, -1
 		w.commit()
 	}
-}
-
-// askName prompts for a name; apply's error keeps the dialog open.
-func (w *window) askName(title, value string, apply func(string) error) {
-	f := &ui.Field{Text: value, Placeholder: "Name"}
-	body := &formBody{rows: []formRow{{label: "Name", field: f}}}
-	d := &ui.Dialog{Title: title, Body: body, BodySize: ui.Size{W: 460, H: 100}}
-	d.Right = []ui.DialogButton{
-		{Label: "Cancel", Cancel: true},
-		{Label: "OK", Default: true, Keep: true, Do: func() {
-			if err := apply(f.Text); err != nil {
-				body.err = err.Error()
-				return
-			}
-			w.app.Post(d.Close)
-		}},
-	}
-	d.Open(w.app)
-	w.app.Focus(f)
-}
-
-func (w *window) addTier() {
-	w.askName("Add tier", "", func(name string) error {
-		if err := w.doc.addTier(name); err != nil {
-			return err
-		}
-		w.ed.tiers.Selected = len(w.doc.P.Tiers) - 1
-		w.commit()
-		return nil
-	})
-}
-
-func (w *window) renameTier(i int) {
-	old := w.doc.P.Tiers[i].Name
-	w.askName("Rename tier "+old, old, func(name string) error {
-		if i >= len(w.doc.P.Tiers) {
-			return nil
-		}
-		if err := w.doc.renameTier(i, name); err != nil {
-			return err
-		}
-		w.commit()
-		return nil
-	})
-}
-
-func (w *window) renameEndpoint(i int) {
-	old := w.doc.P.Backends[i].Name
-	w.askName("Rename endpoint "+old, old, func(name string) error {
-		j := w.doc.backendIndex(old)
-		if j < 0 {
-			return nil
-		}
-		b := w.doc.P.Backends[j]
-		b.Name = name
-		if err := w.doc.putBackend(j, b); err != nil {
-			return err
-		}
-		w.commit()
-		return nil
-	})
 }
 
 func (w *window) removeTier(i int) {
@@ -530,13 +548,12 @@ var classFields = map[string][]string{
 	"openai":     {"url", "model", "credential"},
 }
 
-// editEndpoint adds (i < 0) or edits an endpoint. A new one is assigned to
-// the tier named into, if any.
-func (w *window) editEndpoint(i int, into string) {
+// editEndpoint edits an endpoint, or adds one (i < 0) named newName.
+func (w *window) editEndpoint(i int, newName string) {
 	if w.doc == nil {
 		return
 	}
-	var b policy.Backend
+	b := policy.Backend{Name: newName}
 	title, old := "New endpoint", ""
 	if i >= 0 {
 		b = w.doc.P.Backends[i]
@@ -586,9 +603,6 @@ func (w *window) editEndpoint(i int, into string) {
 			if err := w.doc.putBackend(w.doc.backendIndex(old), nb); err != nil {
 				body.err = err.Error()
 				return
-			}
-			if t := w.doc.tierIndex(into); t >= 0 {
-				w.doc.assign(t, strings.TrimSpace(nb.Name))
 			}
 			w.commit()
 			w.app.Post(d.Close)

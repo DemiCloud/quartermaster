@@ -115,8 +115,22 @@ func TestPages(t *testing.T) {
 
 	w.tabs.Select(tabTiers)
 	n := len(w.doc.P.Tiers)
-	w.addTier()
+	// "+" makes a blank row to type the name into; Escape drops it.
+	add := func(label string) {
+		t.Helper()
+		if err := s.Invoke(ui.RoleButton, label); err != nil {
+			t.Fatal(err)
+		}
+		s.Frame()
+	}
+	add("Add tier")
+	shot("tier-naming")
+	s.Key(ui.KeyEscape)
 	s.Frame()
+	if len(w.doc.P.Tiers) != n || len(w.ed.tiers.Items) != n {
+		t.Fatalf("Escape must drop the new row: %v", w.ed.tiers.Items)
+	}
+	add("Add tier")
 	s.Type("extra")
 	s.Key(ui.KeyReturn)
 	s.Frame()
@@ -185,6 +199,35 @@ func TestPages(t *testing.T) {
 	if !slices.Contains(w.doc.P.Tiers[0].Backends, name) || len(w.doc.unassigned()) != 0 {
 		t.Fatalf("drag must assign %s: %+v, unassigned %v", name, w.doc.P.Tiers[0], w.doc.unassigned())
 	}
+
+	// The pencil renames in place.
+	if err := s.Invoke(ui.RoleButton, "Edit "+w.ed.tiers.Items[0]); err != nil {
+		t.Fatal(err)
+	}
+	s.Frame()
+	for range w.doc.P.Tiers[0].Name {
+		s.Key(ui.KeyBackspace)
+	}
+	s.Key(ui.KeyDelete)
+	s.Type("first")
+	s.Key(ui.KeyReturn)
+	s.Frame()
+	if w.doc.P.Tiers[0].Name != "first" {
+		t.Fatalf("rename tier: %q", w.doc.P.Tiers[0].Name)
+	}
+
+	// Naming a new endpoint opens its dialog with the name filled in.
+	add("New endpoint")
+	s.Type("bob-gpu")
+	s.Key(ui.KeyReturn)
+	s.Frame()
+	s.Frame()
+	if _, ok := s.Find("bob-gpu"); !ok {
+		t.Fatal("no dialog for the new endpoint")
+	}
+	shot("endpoint-new")
+	s.Key(ui.KeyEscape)
+	s.Frame()
 
 	// The same for the Config tab.
 	w.show(front)
