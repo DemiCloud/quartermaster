@@ -90,6 +90,9 @@ func (w *window) initEditors() {
 		})
 	}
 	e.spare.AddLabel = "New endpoint"
+	e.members.Widths, e.spare.Widths = endpointWidths, endpointWidths
+	e.members.Cells = func(i int) []ui.ListCell { return w.endpointCells(e.members.Items[i]) }
+	e.spare.Cells = func(i int) []ui.ListCell { return w.endpointCells(e.spare.Items[i]) }
 	e.spare.AddOutline = ui.OutlineDashed
 	e.spare.OnAdd = func() {
 		e.addingSpare = true
@@ -380,7 +383,7 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 	e.spareName = w.doc.unassigned()
 	e.spare.Items = e.spare.Items[:0]
 	for _, name := range e.spareName {
-		e.spare.Items = append(e.spare.Items, w.describe(name))
+		e.spare.Items = append(e.spare.Items, name)
 	}
 	if e.addingSpare {
 		e.spare.Items = append(e.spare.Items, "")
@@ -416,7 +419,7 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 
 	e.members.Items = e.members.Items[:0]
 	for _, name := range tier.Backends {
-		e.members.Items = append(e.members.Items, w.describe(name))
+		e.members.Items = append(e.members.Items, name)
 	}
 	// The list takes the whole column, so a drop below its rows lands too.
 	e.members.Draw(c, ui.Rect{X: x, Y: y, W: width, H: r.Y + r.H - y})
@@ -430,14 +433,22 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 	e.spread.Draw(c, x+label, spreadY, min(c.Cols(200, 20), width-label))
 }
 
-// describe is an endpoint's row text.
-func (w *window) describe(name string) string {
+// endpointWidths are the columns of an endpoint row: name, type, model. Both
+// endpoint lists use them, so their columns line up.
+var endpointWidths = []float64{160, 120, 0}
+
+// endpointCells are the chips after an endpoint's name.
+func (w *window) endpointCells(name string) []ui.ListCell {
 	k := w.doc.backendIndex(name)
 	if k < 0 {
-		return name
+		return nil
 	}
 	b := w.doc.P.Backends[k]
-	return fmt.Sprintf("%s  (%s %s)", name, b.Class, b.Model)
+	var cells []ui.ListCell
+	for _, t := range []string{b.Class, b.Model} {
+		cells = append(cells, ui.ListCell{Text: t, Chip: t != ""})
+	}
+	return cells
 }
 
 // moveTo puts an endpoint in the tier named tier.

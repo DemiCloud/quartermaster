@@ -200,7 +200,7 @@ func TestPages(t *testing.T) {
 	if !ok {
 		t.Fatal("no tier options")
 	}
-	drag(w.describe(name), required.Rect.X+20, required.Rect.Y+100)
+	drag(name, required.Rect.X+20, required.Rect.Y+100)
 	if !slices.Contains(w.doc.P.Tiers[0].Backends, name) || len(w.doc.unassigned()) != 0 {
 		t.Fatalf("drag must assign %s: %+v, unassigned %v", name, w.doc.P.Tiers[0], w.doc.unassigned())
 	}
@@ -210,11 +210,11 @@ func TestPages(t *testing.T) {
 	if !ok {
 		t.Fatal("no Unassigned heading")
 	}
-	drag(w.describe(name), heading.Rect.X+40, heading.Rect.Y+60)
+	drag(name, heading.Rect.X+40, heading.Rect.Y+60)
 	if !slices.Contains(w.doc.unassigned(), name) {
 		t.Fatalf("drag out must unassign %s: %+v", name, w.doc.P.Tiers[0])
 	}
-	drag(w.describe(name), required.Rect.X+20, required.Rect.Y+100)
+	drag(name, required.Rect.X+20, required.Rect.Y+100)
 
 	// The pencil renames in place.
 	if err := s.Invoke(ui.RoleButton, "Edit "+w.ed.tiers.Items[0]); err != nil {
