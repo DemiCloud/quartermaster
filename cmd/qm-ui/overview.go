@@ -139,14 +139,7 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 	}
 
 	ch := &w.charts
-	if ch.day == "" {
-		y += chart("Delegations", "Nothing has been delegated in the last 14 days.", x, y, width, c.Rows(190, 10), &ch.daily)
-	} else {
-		bw := c.Cols(120, 16)
-		c.Button("All 14 days", x+width-bw, y, 0, func() { ch.zoomTo("") })
-		y += c.RowHeight() + c.Rows(8, 0)
-		y += chart("Calls on "+ch.day, "", x, y, width, flat(&ch.zoom), &ch.zoom)
-	}
+	y += chart("Delegations", "Nothing has been delegated in the last 14 days.", x, y, width, c.Rows(190, 10), &ch.daily)
 
 	half := (width - gap) / 2
 	right := x + half + gap

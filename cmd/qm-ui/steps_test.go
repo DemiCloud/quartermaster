@@ -118,19 +118,23 @@ func TestSaveAsYouGoAndZoom(t *testing.T) {
 	s.Frame()
 	w.charts.daily.OnClick(days-1, 0)
 	s.Frame()
-	if w.charts.day == "" || len(w.charts.zoom.Categories) != 2 {
-		t.Fatalf("zoom on %s: %q %v", today, w.charts.day, w.charts.zoom.Categories)
+	if len(w.charts.zoom.Categories) != 2 {
+		t.Fatalf("day %s: %v", today, w.charts.zoom.Categories)
 	}
 	if out := os.Getenv("SHOTS"); out != "" {
 		if err := s.PNG(filepath.Join(out, "zoom.png")); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.ClickText("All 14 days"); err != nil {
+	// The day is a dialog over the page, which stays as it was.
+	if _, ok := s.Find(today); !ok {
+		t.Fatal("no dialog for the day")
+	}
+	if err := s.ClickText("Close"); err != nil {
 		t.Fatal(err)
 	}
-	if w.charts.day != "" {
-		t.Fatal("still zoomed")
+	if w.tabs.Selected != tabOverview {
+		t.Fatal("closing the day left the Overview")
 	}
 }
 

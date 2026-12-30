@@ -52,8 +52,7 @@ var (
 type charts struct {
 	daily, results, tokens, outcomes, sups ui.BarChart
 
-	zoom  ui.BarChart // one day of daily, a bar per thing called
-	day   string      // the zoomed day's date; empty when not zoomed
+	zoom  ui.BarChart // one day of daily, for its dialog
 	ev    []dlog.Event
 	order []string
 	now   time.Time
@@ -62,7 +61,7 @@ type charts struct {
 // initCharts sets up what does not change with the log.
 func (w *window) initCharts() {
 	ch := &w.charts
-	ch.daily = ui.BarChart{Solid: true, Stacked: true, Columns: true, OnClick: func(i, _ int) { ch.zoomTo(firstDay(ch.now).AddDate(0, 0, i).Format(time.DateOnly)) }}
+	ch.daily = ui.BarChart{Solid: true, Stacked: true, Columns: true, OnClick: func(i, _ int) { w.openDay(i) }}
 	ch.zoom = ui.BarChart{Solid: true, Stacked: true}
 	ch.results = ui.BarChart{Solid: true, Stacked: true}
 	ch.tokens = ui.BarChart{Solid: true}
@@ -74,7 +73,6 @@ func (w *window) initCharts() {
 func (ch *charts) set(tiers []tierRow, order []string, sups []supRow, ev []dlog.Event, now time.Time) {
 	labels, byTier := dailyCalls(ev, now)
 	ch.ev, ch.order, ch.now = ev, order, now
-	ch.zoomTo(ch.day)
 	ch.daily.Categories, ch.daily.Series = labels, nil
 	var names []string
 	var ok, failed, skipped, in, out []float64
@@ -115,22 +113,30 @@ func (ch *charts) set(tiers []tierRow, order []string, sups []supRow, ev []dlog.
 	ch.outcomes.Series = []ui.ChartSeries{{Name: "Runs", Values: total[:]}}
 }
 
-// zoomTo shows one day by itself; "" goes back to all of them, as does a day
-// that has left the charted period.
-func (ch *charts) zoomTo(date string) {
-	ch.day = ""
-	for i := range days {
-		if firstDay(ch.now).AddDate(0, 0, i).Format(time.DateOnly) != date {
-			continue
-		}
-		labels, ok, failed := dayItems(ch.ev, ch.order, i, ch.now)
-		if len(labels) > 0 {
-			ch.day, ch.zoom.Categories = date, labels
-			ch.zoom.Series = []ui.ChartSeries{{Name: "Succeeded", Values: ok, Color: green}, {Name: "Failed", Values: failed, Color: red}}
-		}
+// openDay shows day i of the charted period by itself, in a dialog over the
+// page. A day with no calls opens nothing.
+func (w *window) openDay(i int) {
+	ch := &w.charts
+	labels, ok, failed := dayItems(ch.ev, ch.order, i, ch.now)
+	if len(labels) == 0 {
 		return
 	}
+	ch.zoom.Categories = labels
+	ch.zoom.Series = []ui.ChartSeries{{Name: "Succeeded", Values: ok, Color: green}, {Name: "Failed", Values: failed, Color: red}}
+	d := &ui.Dialog{
+		Title:    firstDay(ch.now).AddDate(0, 0, i).Format(time.DateOnly),
+		BodySize: ui.Size{W: 560, H: int32(len(labels))*30 + 40},
+		Body:     chartBody{&ch.zoom},
+		Right:    []ui.DialogButton{{Label: "History", Do: func() { w.show(front + len(kinds)) }}, {Label: "Close", Default: true, Cancel: true}},
+	}
+	d.Open(w.app)
 }
+
+// chartBody is a dialog body holding one chart.
+type chartBody struct{ b *ui.BarChart }
+
+func (v chartBody) Draw(c *ui.Canvas, r ui.Rect) { v.b.Draw(c, r) }
+func (v chartBody) Event(e ui.Event) bool        { return v.b.Event(e) }
 
 // empty reports whether a chart has nothing but zeros.
 func empty(b *ui.BarChart) bool {
@@ -146,7 +152,7 @@ func empty(b *ui.BarChart) bool {
 
 // event passes e to the charts, which are clickable.
 func (ch *charts) event(e ui.Event) bool {
-	for _, b := range []*ui.BarChart{&ch.daily, &ch.zoom, &ch.results, &ch.tokens, &ch.outcomes, &ch.sups} {
+	for _, b := range []*ui.BarChart{&ch.daily, &ch.results, &ch.tokens, &ch.outcomes, &ch.sups} {
 		if b.Event(e) {
 			return true
 		}
