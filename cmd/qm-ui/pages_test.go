@@ -104,6 +104,43 @@ func TestPages(t *testing.T) {
 	}
 	shot("tier-added")
 
+	// The lists: Alt+Up reorders, the trash can removes (tiers ask first).
+	row := fmt.Sprintf("%d. extra  (no endpoint)", n+1)
+	if err := s.ClickText(row); err != nil {
+		t.Fatal(err)
+	}
+	s.Key(ui.KeyUp, "alt")
+	s.Frame()
+	if w.doc.P.Tiers[n-1].Name != "extra" || w.ed.tiers.Selected != n-1 {
+		t.Fatalf("move tier up: selected %d, %+v", w.ed.tiers.Selected, w.doc.P.Tiers)
+	}
+	if err := s.Invoke(ui.RoleButton, fmt.Sprintf("Remove %d. extra  (no endpoint)", n)); err != nil {
+		t.Fatal(err)
+	}
+	s.Frame()
+	shot("tier-remove-confirm")
+	if len(w.doc.P.Tiers) != n+1 {
+		t.Fatal("removing a tier must ask first")
+	}
+	s.Key(ui.KeyEscape)
+	s.Frame()
+
+	w.ed.tiers.Select(0)
+	s.Frame()
+	first := w.doc.P.Tiers[0]
+	if len(first.Backends) == 0 || len(w.ed.members.Items) != len(first.Backends) {
+		t.Fatalf("members list: %v for %+v", w.ed.members.Items, first)
+	}
+	shot("tier-members")
+	before := len(first.Backends)
+	if err := s.Invoke(ui.RoleButton, "Remove "+w.ed.members.Items[0]); err != nil {
+		t.Fatal(err)
+	}
+	s.Frame()
+	if len(w.doc.P.Tiers[0].Backends) != before-1 {
+		t.Fatalf("trash can must take the endpoint out of the tier: %+v", w.doc.P.Tiers[0])
+	}
+
 	w.tabs.Select(front)
 	w.open(0, 0)
 	shot("hook-dialog")

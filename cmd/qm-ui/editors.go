@@ -16,6 +16,7 @@ var spreads = []string{"ordered", "least-used-today", "round-robin"}
 // editors is the widget state of the Tiers and Endpoints pages.
 type editors struct {
 	tiers     ui.List
+	members   ui.List // the selected tier's endpoints
 	required  ui.Switch
 	spread    ui.Combo
 	assign    ui.Combo
@@ -28,6 +29,22 @@ func (w *window) initEditors() {
 	e.required.OnChange = func(on bool) {
 		if t := w.selTier(); t >= 0 {
 			w.doc.P.Tiers[t].Required, w.doc.Dirty = on, true
+		}
+	}
+	e.tiers.OnChange = func(int) { e.members.Selected = -1 }
+	e.tiers.OnActivate = w.renameTier
+	e.tiers.OnRemove = w.removeTier
+	e.tiers.OnMove = func(from, to int) { w.doc.moveTier(from, to) }
+	e.members.Selected = -1
+	e.members.OnMove = func(from, to int) {
+		if t := w.selTier(); t >= 0 {
+			w.doc.moveBackend(t, from, to)
+		}
+	}
+	e.members.OnRemove = func(i int) {
+		if t := w.selTier(); t >= 0 && i < len(w.doc.P.Tiers[t].Backends) {
+			w.doc.unassign(t, w.doc.P.Tiers[t].Backends[i])
+			e.members.Selected = -1
 		}
 	}
 	e.spread.Items = []string{"in order (first that works)", "least used today", "round robin"}
@@ -59,7 +76,7 @@ func (w *window) initEditors() {
 		},
 		Key:         func(r int) string { return w.doc.P.Backends[r].Name },
 		Placeholder: "No endpoints",
-		OnOpen:      func(r int) { w.editEndpoint(r, "") },
+		OnActivate:  func(r int) { w.editEndpoint(r, "") },
 		OnMenu: func(r int) []ui.MenuItem {
 			return []ui.MenuItem{
 				{Label: "&Edit...", Do: func() { w.editEndpoint(r, "") }},
@@ -117,7 +134,7 @@ func text(c *ui.Canvas, s string, x, y, width int32, col ui.RGBA) int32 {
 
 type button struct {
 	label string
-	style int
+	style ui.ButtonStyle
 	fn    func() // nil greys the button
 }
 
@@ -177,21 +194,9 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 		e.tiers.Items = append(e.tiers.Items, s)
 	}
 	e.tiers.Selected = max(0, min(e.tiers.Selected, len(e.tiers.Items)-1))
-	e.tiers.Draw(c, ui.Rect{X: r.X, Y: r.Y, W: lw, H: r.H - 2*rh})
+	e.tiers.Draw(c, ui.Rect{X: r.X, Y: r.Y, W: lw, H: r.H - rh})
+	buttons(c, r.X, r.Y+r.H-rh+c.Rows(6, 0), button{"Add tier", ui.ButtonAccent, w.addTier})
 	t := w.selTier()
-	var rename, remove, up, down func()
-	if t >= 0 {
-		rename, remove = func() { w.renameTier(t) }, func() { w.removeTier(t) }
-		if t > 0 {
-			up = func() { e.tiers.Selected = w.doc.moveTier(t, -1) }
-		}
-		if t < len(w.doc.P.Tiers)-1 {
-			down = func() { e.tiers.Selected = w.doc.moveTier(t, 1) }
-		}
-	}
-	by := r.Y + r.H - 2*rh + c.Rows(6, 0)
-	buttons(c, r.X, by, button{"Add tier", ui.ButtonAccent, w.addTier}, button{"Rename", 0, rename}, button{"Remove", ui.ButtonDanger, remove})
-	buttons(c, r.X, by+rh, button{"Move up", 0, up}, button{"Move down", 0, down})
 	if t < 0 {
 		return
 	}
@@ -214,23 +219,19 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 	if len(tier.Backends) == 0 {
 		y = text(c, "None yet. Assign at least one, or the ladder cannot be saved.", x, y, width, th.Error) + c.Rows(6, 0)
 	}
-	bw := c.Cols(230, 28) // room for the three row buttons
-	for i, name := range tier.Backends {
+	e.members.Items = e.members.Items[:0]
+	for _, name := range tier.Backends {
 		desc := name
 		if k := w.doc.backendIndex(name); k >= 0 {
 			b := w.doc.P.Backends[k]
-			desc = fmt.Sprintf("%d. %s  (%s %s)", i+1, name, b.Class, b.Model)
+			desc = fmt.Sprintf("%s  (%s %s)", name, b.Class, b.Model)
 		}
-		c.Text(c.Ellipsize(desc, width-bw, 13, false), x, y+c.Rows(6, 0), 13, false, th.Text)
-		var up, down func()
-		if i > 0 {
-			up = func() { move(w.doc.P.Tiers[t].Backends, i, -1); w.doc.Dirty = true }
-		}
-		if i < len(tier.Backends)-1 {
-			down = func() { move(w.doc.P.Tiers[t].Backends, i, 1); w.doc.Dirty = true }
-		}
-		buttons(c, x+width-bw, y, button{"Up", 0, up}, button{"Down", 0, down}, button{"Remove", 0, func() { w.doc.unassign(t, name) }})
-		y += rh
+		e.members.Items = append(e.members.Items, desc)
+	}
+	if n := len(tier.Backends); n > 0 {
+		h := max(c.RowHeight(), min(int32(n)*c.RowHeight()+2, r.Y+r.H-y-rh-c.Rows(10, 0)))
+		e.members.Draw(c, ui.Rect{X: x, Y: y, W: width, H: h})
+		y += h
 	}
 	y += c.Rows(10, 0)
 	var free []string
@@ -343,7 +344,7 @@ func (f *formBody) Draw(c *ui.Canvas, r ui.Rect) {
 	for _, row := range f.rows {
 		c.Text(row.label, r.X, y+c.Rows(6, 0), 13, false, th.Muted)
 		if row.field != nil {
-			c.Field(row.field, r.X+lw, y, r.W-lw)
+			row.field.Draw(c, r.X+lw, y, r.W-lw)
 		}
 		y += rh
 	}
@@ -461,5 +462,11 @@ func (w *window) editorEvent(tab int, e ui.Event) bool {
 	if tab == tabEndpoints {
 		return w.ed.endpoints.Event(e)
 	}
-	return w.ed.spread.Event(e) || w.ed.assign.Event(e) || w.ed.required.Event(e) || w.ed.tiers.Event(e)
+	if w.ed.spread.Event(e) || w.ed.assign.Event(e) || w.ed.required.Event(e) {
+		return true
+	}
+	// Both lists see every event: a click in one takes the keyboard from the other.
+	tiers := w.ed.tiers.Event(e)
+	members := w.ed.members.Event(e)
+	return tiers || members
 }

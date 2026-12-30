@@ -36,7 +36,7 @@ func TestLadderEditAndSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.assign(d.tierIndex("mine"), "box")
-	d.moveTier(d.tierIndex("mine"), -1)
+	d.moveTier(d.tierIndex("mine"), d.tierIndex("mine")-1)
 	b.Name = "box2"
 	if err := d.putBackend(d.backendIndex("box"), b); err != nil {
 		t.Fatal(err)
@@ -94,6 +94,22 @@ func TestPutBackendRejects(t *testing.T) {
 	} {
 		if err := d.putBackend(-1, b); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestMove(t *testing.T) {
+	for _, tc := range []struct {
+		from, to int
+		want     string
+		moved    bool
+	}{
+		{0, 3, "bcda", true}, {3, 0, "dabc", true}, {1, 2, "acbd", true},
+		{2, 2, "abcd", false}, {-1, 0, "abcd", false}, {0, 4, "abcd", false},
+	} {
+		s := []byte("abcd")
+		if got := move(s, tc.from, tc.to); got != tc.moved || !slices.Equal(s, []byte(tc.want)) {
+			t.Errorf("move(%d, %d) = %v, %q; want %v, %q", tc.from, tc.to, got, s, tc.moved, tc.want)
 		}
 	}
 }

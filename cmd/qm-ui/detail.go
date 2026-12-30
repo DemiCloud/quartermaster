@@ -47,7 +47,7 @@ func (b *noteBody) Draw(c *ui.Canvas, r ui.Rect) {
 		y += c.Rows(4, 0)
 	}
 	if b.ta != nil {
-		c.TextArea(b.ta, ui.Rect{X: r.X, Y: y, W: r.W, H: r.Y + r.H - y}, c.Focused(b.ta))
+		b.ta.Draw(c, ui.Rect{X: r.X, Y: y, W: r.W, H: r.Y + r.H - y})
 	}
 }
 

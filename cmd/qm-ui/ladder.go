@@ -162,20 +162,28 @@ func (d *ladderDoc) removeTier(i int) {
 	d.Dirty = true
 }
 
-// move swaps s[i] with its neighbour by delta and returns the new index.
-func move[T any](s []T, i, delta int) int {
-	j := i + delta
-	if i < 0 || i >= len(s) || j < 0 || j >= len(s) {
-		return i
+// move takes s[from] out and puts it back at index to, in place; it reports
+// whether anything moved.
+func move[T any](s []T, from, to int) bool {
+	if from < 0 || from >= len(s) || to < 0 || to >= len(s) || from == to {
+		return false
 	}
-	s[i], s[j] = s[j], s[i]
-	return j
+	v := s[from]
+	if from < to {
+		copy(s[from:], s[from+1:to+1])
+	} else {
+		copy(s[to+1:], s[to:from])
+	}
+	s[to] = v
+	return true
 }
 
-func (d *ladderDoc) moveTier(i, delta int) int {
-	j := move(d.P.Tiers, i, delta)
-	d.Dirty = d.Dirty || i != j
-	return j
+func (d *ladderDoc) moveTier(from, to int) {
+	d.Dirty = move(d.P.Tiers, from, to) || d.Dirty
+}
+
+func (d *ladderDoc) moveBackend(tier, from, to int) {
+	d.Dirty = move(d.P.Tiers[tier].Backends, from, to) || d.Dirty
 }
 
 // assign adds an endpoint to the end of a tier; unassign removes it.

@@ -138,7 +138,7 @@ func (w *window) init() {
 				return ui.CellStyle{}
 			},
 		}
-		w.tables[i].OnOpen = func(r int) { w.open(i, r) }
+		w.tables[i].OnActivate = func(r int) { w.open(i, r) }
 		if k.kind == inventory.Hook {
 			w.tables[i].Columns = []ui.Column{
 				{Title: "Hook", Width: 180},
@@ -228,7 +228,7 @@ func (w *window) init() {
 		i := i
 		w.tables[i].OnMenu = func(r int) []ui.MenuItem { return w.rowMenu(i, r) }
 		if i >= len(kinds) {
-			w.tables[i].OnOpen = func(r int) { w.openRecord(i, r) }
+			w.tables[i].OnActivate = func(r int) { w.openRecord(i, r) }
 		}
 	}
 	w.tgt = localTarget()
@@ -262,9 +262,9 @@ func (w *window) drawPolicy(c *ui.Canvas, r ui.Rect) {
 	x, y := r.X+c.Cols(8, 1), r.Y+c.Rows(8, 1)
 	rh := c.RowHeight() + c.Rows(8, 0)
 	y = text(c, "Try a tool call against the hooks: would it be allowed or denied? Nothing is run or logged.", x, y, r.W-2*c.Cols(8, 1), c.Theme().Muted) + c.Rows(8, 0)
-	c.Field(&w.simTool, x, y, min(c.Cols(120, 14), r.W-2*c.Cols(8, 1)))
+	w.simTool.Draw(c, x, y, min(c.Cols(120, 14), r.W-2*c.Cols(8, 1)))
 	y += rh
-	c.Field(&w.simArg, x, y, r.W-2*c.Cols(8, 1))
+	w.simArg.Draw(c, x, y, r.W-2*c.Cols(8, 1))
 	y += rh
 	c.Button("Simulate", x, y, 0, w.runSim)
 	y += rh
@@ -400,7 +400,7 @@ func (w *window) toggle(it inventory.Item) {
 }
 
 // HitTest is the window's ui.Config.HitTest: the menu row doubles as the title bar.
-func (w *window) HitTest(x, y int32) int { return w.title.HitTest(x, y) }
+func (w *window) HitTest(x, y int32) ui.HitRegion { return w.title.HitTest(x, y) }
 
 func (w *window) Draw(c *ui.Canvas, r ui.Rect) {
 	w.menu.Menus = w.menus()
@@ -443,7 +443,7 @@ func (w *window) drawTable(c *ui.Canvas, body ui.Rect, i int) string {
 	t := &w.tables[i]
 	t.SetFilter(w.find.Text)
 	fw := min(c.Cols(240, 30), width/2)
-	c.Field(&w.find, x, y, fw)
+	w.find.Draw(c, x, y, fw)
 
 	row := -1
 	if len(t.Selected()) > 0 {
