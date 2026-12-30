@@ -130,11 +130,9 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 		})
 	}
 	c.Text("Delegation ladder", x, y, 13, true, c.Theme().Muted)
-	bw := c.Cols(104, 14)
-	c.Button("Edit ladder", x+width-bw, y-c.Rows(4, 0), 0, sel(tabTiers))
-	y += c.RowHeight() + c.Rows(4, 0)
-	if stages := w.stages(); len(stages) > 0 {
-		y += drawLadder(c, stages, x, y, width) + gap
+	y += lh
+	if h := w.drawLadder(c, x, y, width); h > 0 {
+		y += h + gap
 	} else {
 		c.Text("Not loaded.", x, y, 13, false, c.Theme().Muted)
 		y += lh + gap

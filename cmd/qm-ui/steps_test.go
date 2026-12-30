@@ -99,6 +99,17 @@ func TestSaveAsYouGoAndZoom(t *testing.T) {
 	}
 	s.Key(ui.KeyEscape)
 
+	// A rung of the ladder opens its tier.
+	w.show(tabOverview)
+	s.Frame()
+	if err := s.ClickText("2. " + first); err != nil {
+		t.Fatal(err)
+	}
+	s.Frame()
+	if w.tabs.Selected != tabTiers || w.selTier() != 1 {
+		t.Fatalf("rung: tab %d, tier %d", w.tabs.Selected, w.selTier())
+	}
+
 	today := w.charts.daily.Categories[days-1]
 	w.show(tabOverview)
 	s.Frame()
