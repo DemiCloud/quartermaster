@@ -32,12 +32,13 @@ func TestLadderEditAndSave(t *testing.T) {
 		t.Fatal("saved a tier with no endpoint")
 	}
 	b := policy.Backend{Name: "box", Class: "ollama", URL: "http://example.com:11434", Model: "m"}
-	if err := d.putBackend(-1, b, map[string]bool{"mine": true}); err != nil {
+	if err := d.putBackend(-1, b); err != nil {
 		t.Fatal(err)
 	}
+	d.assign(d.tierIndex("mine"), "box")
 	d.moveTier(d.tierIndex("mine"), -1)
 	b.Name = "box2"
-	if err := d.putBackend(d.backendIndex("box"), b, nil); err != nil {
+	if err := d.putBackend(d.backendIndex("box"), b); err != nil {
 		t.Fatal(err)
 	}
 	d.removeTier(d.tierIndex("haiku"))
@@ -91,7 +92,7 @@ func TestPutBackendRejects(t *testing.T) {
 		"raw secret": {Name: "x", Class: "claude", Model: "haiku", Credential: "abc123"},
 		"no model":   {Name: "x", Class: "ollama", URL: "http://example.com"},
 	} {
-		if err := d.putBackend(-1, b, nil); err == nil {
+		if err := d.putBackend(-1, b); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

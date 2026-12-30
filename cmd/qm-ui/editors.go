@@ -59,10 +59,10 @@ func (w *window) initEditors() {
 		},
 		Key:         func(r int) string { return w.doc.P.Backends[r].Name },
 		Placeholder: "No endpoints",
-		OnOpen:      func(r int) { w.editEndpoint(r) },
+		OnOpen:      func(r int) { w.editEndpoint(r, "") },
 		OnMenu: func(r int) []ui.MenuItem {
 			return []ui.MenuItem{
-				{Label: "&Edit...", Do: func() { w.editEndpoint(r) }},
+				{Label: "&Edit...", Do: func() { w.editEndpoint(r, "") }},
 				{Label: "&Remove...", Do: func() { w.removeEndpoint(r) }},
 			}
 		},
@@ -252,7 +252,7 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 			e.assign.Selected = -1
 		}
 	}
-	buttons(c, x+cw+c.Cols(8, 1), y, button{"Assign to tier", 0, add}, button{"New endpoint...", 0, func() { w.editEndpoint(-1) }})
+	buttons(c, x+cw+c.Cols(8, 1), y, button{"Assign to tier", 0, add}, button{"New endpoint...", 0, func() { w.editEndpoint(-1, tier.Name) }})
 }
 
 // askName prompts for a name; apply's error keeps the dialog open.
@@ -332,7 +332,6 @@ type check struct {
 type formBody struct {
 	rows      []formRow
 	checks    []check
-	tiersFrom int // checks from this index on are tier memberships
 	note, err string
 }
 
@@ -357,13 +356,6 @@ func (f *formBody) Draw(c *ui.Canvas, r ui.Rect) {
 	x := r.X
 	for i := range f.checks {
 		ck := f.checks[i]
-		if i == f.tiersFrom && len(f.checks) > f.tiersFrom {
-			if x > r.X {
-				x, y = r.X, y+rh
-			}
-			c.Text("Use in tiers:", x, y+c.Rows(4, 0), 13, false, th.Muted)
-			x += lw
-		}
 		if x > r.X && x+c.TextWidth(ck.label, 13, false)+c.Cols(40, 5) > r.X+r.W {
 			x, y = r.X+lw, y+rh
 		}
@@ -389,8 +381,9 @@ func (f *formBody) Event(e ui.Event) bool {
 	return false
 }
 
-// editEndpoint adds (i < 0) or edits an endpoint.
-func (w *window) editEndpoint(i int) {
+// editEndpoint adds (i < 0) or edits an endpoint. A new one is assigned to
+// the tier named into, if any; membership is otherwise managed on Tiers only.
+func (w *window) editEndpoint(i int, into string) {
 	if w.doc == nil {
 		return
 	}
@@ -415,18 +408,10 @@ func (w *window) editEndpoint(i int) {
 			{label: "Name", field: name}, {label: "Type", combo: class}, {label: "URL", field: url},
 			{label: "Model", field: model}, {label: "API key ref", field: cred}, {label: "Account ref", field: account},
 		},
-		checks:    []check{{"Public code only (never send private repositories here)", &public}},
-		tiersFrom: 1,
-		note:      "ollama needs URL and model; openai and llamacpp need URL; cloudflare needs model, key and account; claude needs model (haiku, sonnet, ...).",
+		checks: []check{{"Public code only (never send private repositories here)", &public}},
+		note:   "ollama needs URL and model; openai and llamacpp need URL; cloudflare needs model, key and account; claude needs model (haiku, sonnet, ...).",
 	}
-	member := map[string]*bool{}
-	for _, t := range w.doc.P.Tiers {
-		on := new(bool)
-		*on = old != "" && slices.Contains(t.Backends, old)
-		member[t.Name] = on
-		body.checks = append(body.checks, check{t.Name, on})
-	}
-	d := &ui.Dialog{Title: title, Body: body, BodySize: ui.Size{W: 720, H: 420}}
+	d := &ui.Dialog{Title: title, Body: body, BodySize: ui.Size{W: 720, H: 380}}
 	d.Right = []ui.DialogButton{
 		{Label: "Cancel", Cancel: true},
 		{Label: "OK", Default: true, Keep: true, Do: func() {
@@ -434,13 +419,12 @@ func (w *window) editEndpoint(i int) {
 				Name: name.Text, Class: classes[class.Selected], URL: strings.TrimSpace(url.Text), Model: strings.TrimSpace(model.Text),
 				Credential: strings.TrimSpace(cred.Text), Account: strings.TrimSpace(account.Text), PublicOnly: public,
 			}
-			tiers := map[string]bool{}
-			for t, on := range member {
-				tiers[t] = *on
-			}
-			if err := w.doc.putBackend(w.doc.backendIndex(old), nb, tiers); err != nil {
+			if err := w.doc.putBackend(w.doc.backendIndex(old), nb); err != nil {
 				body.err = err.Error()
 				return
+			}
+			if t := w.doc.tierIndex(into); t >= 0 {
+				w.doc.assign(t, strings.TrimSpace(nb.Name))
 			}
 			w.ed.endpoints.Refresh()
 			w.app.Post(d.Close)
@@ -450,7 +434,7 @@ func (w *window) editEndpoint(i int) {
 }
 
 func (w *window) drawEndpoints(c *ui.Canvas, r ui.Rect) {
-	r, ok := w.editorHeader(c, r, "Endpoints are the places work can be sent: a local model server, a hosted API, or a Claude model. Add them here, then put them in tiers.")
+	r, ok := w.editorHeader(c, r, "Endpoints are the places work can be sent: a local model server, a hosted API, or a Claude model. Add them here, then assign them on the Tiers tab.")
 	if !ok {
 		return
 	}
@@ -459,9 +443,9 @@ func (w *window) drawEndpoints(c *ui.Canvas, r ui.Rect) {
 	var edit, remove func()
 	if len(t.Selected()) > 0 {
 		i := t.Cursor()
-		edit, remove = func() { w.editEndpoint(i) }, func() { w.removeEndpoint(i) }
+		edit, remove = func() { w.editEndpoint(i, "") }, func() { w.removeEndpoint(i) }
 	}
-	buttons(c, r.X, r.Y, button{"Add endpoint", ui.ButtonAccent, func() { w.editEndpoint(-1) }}, button{"Edit", 0, edit}, button{"Remove", ui.ButtonDanger, remove})
+	buttons(c, r.X, r.Y, button{"Add endpoint", ui.ButtonAccent, func() { w.editEndpoint(-1, "") }}, button{"Edit", 0, edit}, button{"Remove", ui.ButtonDanger, remove})
 	t.Draw(c, ui.Rect{X: r.X, Y: r.Y + rh, W: r.W, H: r.H - rh})
 }
 

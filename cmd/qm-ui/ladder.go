@@ -196,8 +196,8 @@ func (d *ladderDoc) unassign(tier int, backend string) {
 }
 
 // putBackend adds b (i < 0) or replaces endpoint i, following a rename into
-// the tiers that use it. A non-nil tiers also sets which tiers it belongs to.
-func (d *ladderDoc) putBackend(i int, b policy.Backend, tiers map[string]bool) error {
+// the tiers that use it.
+func (d *ladderDoc) putBackend(i int, b policy.Backend) error {
 	b.Name = strings.TrimSpace(b.Name)
 	if b.Name == "" {
 		return errors.New("an endpoint needs a name")
@@ -221,11 +221,6 @@ func (d *ladderDoc) putBackend(i int, b policy.Backend, tiers map[string]bool) e
 	for t := range d.P.Tiers {
 		if k := slices.Index(d.P.Tiers[t].Backends, old); k >= 0 {
 			d.P.Tiers[t].Backends[k] = b.Name
-		}
-		if tiers[d.P.Tiers[t].Name] {
-			d.assign(t, b.Name)
-		} else if tiers != nil {
-			d.unassign(t, b.Name)
 		}
 	}
 	d.Dirty = true
