@@ -8,6 +8,7 @@ import (
 	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/demicloud/quartermaster/internal/dlog"
 	"github.com/demicloud/quartermaster/internal/paths"
+	"github.com/demicloud/quartermaster/internal/policy"
 	"github.com/demicloud/quartermaster/internal/target"
 )
 
@@ -16,7 +17,9 @@ const wslRefresh = 30 * time.Second
 
 // localTarget is the machine qm-ui runs on.
 func localTarget() target.Target {
-	return target.LocalTarget(claudeDir(), dlog.DefaultPath(), paths.State())
+	t := target.LocalTarget(claudeDir(), dlog.DefaultPath(), paths.State())
+	t.Ladder = policy.DefaultPath()
+	return t
 }
 
 // prefs are qm-ui's own settings; losing them is harmless.
@@ -68,8 +71,20 @@ func (w *window) discover() {
 	}()
 }
 
-// selectTarget switches to t. Reading a WSL home starts the distro, so it runs off the UI thread.
+// selectTarget switches to t, asking first if that would lose ladder edits.
 func (w *window) selectTarget(t target.Target) {
+	if t.Name == w.tgt.Name || w.doc == nil || !w.doc.Dirty {
+		w.connect(t)
+		return
+	}
+	w.app.ConfirmDanger("Discard changes?", "The ladder of "+w.tgt.Name+" has unsaved edits.", "Discard", func() {
+		w.doc.Dirty = false
+		w.connect(t)
+	})
+}
+
+// connect switches to t. Reading a WSL home starts the distro, so it runs off the UI thread.
+func (w *window) connect(t target.Target) {
 	if t.Kind == target.Local {
 		w.setTarget(t)
 		return
@@ -91,6 +106,9 @@ func (w *window) selectTarget(t target.Target) {
 }
 
 func (w *window) setTarget(t target.Target) {
+	if t.Name != w.tgt.Name {
+		w.doc, w.docErr = nil, "not loaded yet"
+	}
 	w.tgt = t
 	savePrefs(prefs{Target: t.Name})
 	w.reloadAsync()

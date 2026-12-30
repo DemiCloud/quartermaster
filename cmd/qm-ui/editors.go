@@ -8,7 +8,6 @@ import (
 
 	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/demicloud/quartermaster/internal/policy"
-	"github.com/demicloud/quartermaster/internal/target"
 )
 
 var spreads = []string{"ordered", "least-used-today", "round-robin"}
@@ -86,17 +85,12 @@ func (w *window) initEditors() {
 	}
 }
 
-// loadDoc rereads ladder.toml unless there are unsaved edits.
-func (w *window) loadDoc() {
+// setDoc shows a freshly read ladder, unless there are unsaved edits.
+func (w *window) setDoc(d *ladderDoc, problem string) {
 	if w.doc != nil && w.doc.Dirty {
 		return
 	}
-	d, err := loadLadder(policy.DefaultPath())
-	if err != nil {
-		w.doc, w.docErr = nil, err.Error()
-	} else {
-		w.doc, w.docErr = d, ""
-	}
+	w.doc, w.docErr = d, problem
 	w.ed.endpoints.Refresh()
 }
 
@@ -120,7 +114,12 @@ func (w *window) saveDoc() {
 
 func (w *window) revertDoc() {
 	w.doc = nil
-	w.loadDoc()
+	d, err := loadLadder(w.tgt.Ladder)
+	if err != nil {
+		w.setDoc(nil, err.Error())
+		return
+	}
+	w.setDoc(d, "")
 }
 
 // text draws wrapped text and returns the y below it.
@@ -153,12 +152,8 @@ func (w *window) editorHeader(c *ui.Canvas, r ui.Rect, about string) (rest ui.Re
 	x, width := r.X+pad, r.W-2*pad
 	rh := c.RowHeight() + c.Rows(10, 0)
 	y := r.Y + c.Rows(10, 1)
-	if w.tgt.Kind != target.Local {
-		text(c, "The ladder can be edited on the Local target only (File > Target).", x, y, width, th.Muted)
-		return r, false
-	}
 	if w.doc == nil {
-		y = text(c, "Cannot load "+policy.DefaultPath()+": "+w.docErr, x, y, width, th.Error)
+		y = text(c, "Cannot load "+w.tgt.Ladder+": "+w.docErr, x, y, width, th.Error)
 		buttons(c, x, y+c.Rows(8, 1), button{"Reload", 0, w.revertDoc})
 		return r, false
 	}
@@ -456,7 +451,7 @@ func (w *window) editorEvent(tab int, e ui.Event) bool {
 		w.saveDoc()
 		return true
 	}
-	if w.doc == nil || w.tgt.Kind != target.Local {
+	if w.doc == nil {
 		return false
 	}
 	if tab == tabEndpoints {

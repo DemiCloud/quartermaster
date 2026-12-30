@@ -9,18 +9,25 @@ import (
 	demibase "github.com/DemiCloud/DemiBase"
 )
 
+// ReadFile and WriteFile are how this package reaches files. A caller whose
+// settings need other access (a WSL distro seen from Windows) replaces them.
+var (
+	ReadFile  = os.ReadFile
+	WriteFile = demibase.WriteFile
+)
+
 // commitSettings backs up orig under stateDir/backups and writes root to
 // settingsPath, keeping the file's mode.
 func commitSettings(settingsPath, stateDir string, orig []byte, root *Node, now time.Time) error {
 	backup := filepath.Join(stateDir, "backups", "settings-"+now.UTC().Format("20060102T150405Z")+".json")
-	if err := demibase.WriteFile(backup, orig, 0o600); err != nil {
+	if err := WriteFile(backup, orig, 0o600); err != nil {
 		return err
 	}
 	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(settingsPath); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	return demibase.WriteFile(settingsPath, append(root.Marshal(), '\n'), mode)
+	return WriteFile(settingsPath, append(root.Marshal(), '\n'), mode)
 }
 
 // stringList returns the array at root[parent...][key], creating the path when
@@ -80,7 +87,7 @@ func setListed(root *Node, path []string, value string, present bool) (bool, err
 }
 
 func setListedFile(settingsPath, stateDir string, path []string, value string, present bool, now time.Time) error {
-	orig, err := os.ReadFile(settingsPath)
+	orig, err := ReadFile(settingsPath)
 	if err != nil {
 		return err
 	}

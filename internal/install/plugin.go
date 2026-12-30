@@ -6,15 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	demibase "github.com/DemiCloud/DemiBase"
 )
 
 // SetPlugin sets enabledPlugins[name] in settingsPath, touching nothing else.
 // The previous file is copied to stateDir/backups first. The plugin must
 // already be listed: qm never invents plugin entries.
 func SetPlugin(settingsPath, stateDir, name string, on bool, now time.Time) error {
-	orig, err := os.ReadFile(settingsPath)
+	orig, err := ReadFile(settingsPath)
 	if err != nil {
 		return err
 	}
@@ -35,12 +33,12 @@ func SetPlugin(settingsPath, stateDir, name string, on bool, now time.Time) erro
 	}
 	ep.Set(name, &Node{Kind: Scalar, Raw: val})
 	backup := filepath.Join(stateDir, "backups", "settings-"+now.UTC().Format("20060102T150405Z")+".json")
-	if err := demibase.WriteFile(backup, orig, 0o600); err != nil {
+	if err := WriteFile(backup, orig, 0o600); err != nil {
 		return err
 	}
 	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(settingsPath); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	return demibase.WriteFile(settingsPath, append(root.Marshal(), '\n'), mode)
+	return WriteFile(settingsPath, append(root.Marshal(), '\n'), mode)
 }

@@ -11,7 +11,6 @@ import (
 
 	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/demicloud/quartermaster/internal/inventory"
-	"github.com/demicloud/quartermaster/internal/target"
 )
 
 // kindHelp says what each kind of item is.
@@ -100,15 +99,18 @@ func saveFile(path string, orig, data []byte, stateDir string, now time.Time) er
 	if strings.EqualFold(filepath.Ext(path), ".json") && !json.Valid(data) {
 		return errors.New("not saved: this is no longer valid JSON")
 	}
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return err
+	real := path
+	if _, _, wsl := splitUNC(path); !wsl {
+		var err error
+		if real, err = filepath.EvalSymlinks(path); err != nil {
+			return err
+		}
 	}
 	return writeChecked(real, orig, data, stateDir, now)
 }
 
 func (w *window) toggleButton(it inventory.Item, d *ui.Dialog) []ui.DialogButton {
-	if !canToggle(it.Kind) || w.tgt.Kind != target.Local {
+	if !canToggle(it.Kind) {
 		return nil
 	}
 	label := strings.TrimPrefix(toggleLabel(it), "&")
@@ -135,7 +137,7 @@ func (w *window) open(tab, row int) {
 		ta.ReadOnly = true
 		d.Body = &noteBody{lines: []string{kindHelp[it.Kind]}, ta: ta}
 		d.Left = w.toggleButton(it, d)
-		if it.Path != "" && w.tgt.Kind == target.Local {
+		if it.Path != "" {
 			d.Left = append(d.Left, ui.DialogButton{Label: "Open config file", Keep: true, Do: func() {
 				d.Close()
 				w.openFile(filepath.Base(it.Path), it.Path, "The file this is configured in.", nil)
@@ -158,17 +160,15 @@ func (w *window) openHook(it inventory.Item) {
 	}
 	d.Body = &noteBody{lines: []string{h.When + ". " + h.Does + ".", h.Long, state}, ta: ta}
 	d.Left = w.toggleButton(it, d)
-	if w.tgt.Kind == target.Local {
-		d.Left = append(d.Left, ui.DialogButton{Label: "Edit settings.json", Keep: true, Do: func() {
-			d.Close()
-			w.openFile("settings.json", filepath.Join(w.tgt.Claude, "settings.json"), "Claude Code settings; hooks are under \"hooks\".", nil)
-		}})
-	}
+	d.Left = append(d.Left, ui.DialogButton{Label: "Edit settings.json", Keep: true, Do: func() {
+		d.Close()
+		w.openFile("settings.json", filepath.Join(w.tgt.Claude, "settings.json"), "Claude Code settings; hooks are under \"hooks\".", nil)
+	}})
 	d.Right = []ui.DialogButton{{Label: "Close", Default: true, Cancel: true}}
 	d.Open(w.app)
 }
 
-// openFile shows a file in an editor. On the Local target it can be saved.
+// openFile shows a file in an editor that can save it.
 // it, when set, is the item the file defines.
 func (w *window) openFile(title, path, help string, it *inventory.Item) {
 	text, err := inventory.ReadFile(w.tgt.Claude, path)
@@ -179,15 +179,11 @@ func (w *window) openFile(title, path, help string, it *inventory.Item) {
 	orig := []byte(text)
 	code := ui.NewCodeBlock(text, ui.LangForFile(path))
 	ta := &code.TextArea
+	ta.ReadOnly = false
 	base := ta.Text()
-	editable := w.tgt.Kind == target.Local
-	ta.ReadOnly = !editable
 	d := &ui.Dialog{Title: title, BodySize: ui.Size{W: 900, H: 500}}
 	body := &noteBody{ta: ta}
-	note := "Read-only: only files on the Local target can be edited."
-	if editable {
-		note = "Edit below, then Save (Ctrl+S). The old version is backed up first."
-	}
+	note := "Edit below, then Save (Ctrl+S). The old version is backed up first."
 	body.lines = []string{help, path + "  -  " + note}
 	save := func() {
 		if ta.Text() == base {
@@ -200,13 +196,11 @@ func (w *window) openFile(title, path, help string, it *inventory.Item) {
 			return
 		}
 		orig, base = data, ta.Text()
-		w.reload()
+		w.changed()
 		w.app.Toast("Saved " + title)
 	}
-	if editable {
-		body.save = save
-		d.Right = append(d.Right, ui.DialogButton{Label: "Save", Keep: true, Do: save})
-	}
+	body.save = save
+	d.Right = append(d.Right, ui.DialogButton{Label: "Save", Keep: true, Do: save})
 	d.Right = append(d.Right, ui.DialogButton{Label: "Close", Cancel: true, Keep: true, Do: func() {
 		if ta.Text() == base {
 			w.app.Post(d.Close)
@@ -223,9 +217,7 @@ func (w *window) openFile(title, path, help string, it *inventory.Item) {
 	}
 	d.Body = body
 	d.Open(w.app)
-	if editable {
-		w.app.Focus(ta)
-	}
+	w.app.Focus(ta)
 }
 
 // openRecord shows one row of a log table with its column names.

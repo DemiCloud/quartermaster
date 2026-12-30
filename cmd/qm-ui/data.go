@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -147,7 +146,7 @@ func resolveHook(settingsPath, stateDir string, it inventory.Item) (matcher, com
 	return "", "", fmt.Errorf("hook %s %q is not in %s", it.Name, it.Detail, settingsPath)
 }
 
-// setEnabled applies an enable/disable to one item in the Local target's settings.
+// setEnabled applies an enable/disable to one item in the target's settings.
 func setEnabled(t target.Target, it inventory.Item, on bool, now time.Time) error {
 	sp := filepath.Join(t.Claude, "settings.json")
 	switch it.Kind {
@@ -255,17 +254,34 @@ func qmBinary() string {
 }
 
 // hookArgs builds the `qm install|uninstall` arguments for a target; dry previews only.
+// A WSL target's paths are given as the distro sees them.
 func hookArgs(verb string, t target.Target, dry bool) []string {
-	args := []string{verb, "--settings", filepath.Join(t.Claude, "settings.json"), "--state", t.State}
+	at := func(p string) string {
+		if _, linux, ok := splitUNC(p); ok {
+			return linux
+		}
+		return p
+	}
+	sp := at(filepath.Join(t.Claude, "settings.json"))
+	args := []string{verb, "--settings", sp, "--state", at(t.State)}
 	if dry {
 		args = append(args, "-n")
 	}
 	return args
 }
 
+// hookCommand is the program and arguments that run qm install|uninstall for a
+// target. Hooks name the qm that wrote them, so a WSL target uses its own.
+func hookCommand(verb string, t target.Target, dry bool) (string, []string) {
+	if t.Kind == target.WSL {
+		return "wsl.exe", append(wslQM(t.Distro), hookArgs(verb, t, dry)...)
+	}
+	return qmBinary(), hookArgs(verb, t, dry)
+}
+
 // runQM runs bin with args and returns its trimmed combined output.
 func runQM(bin string, args []string) (string, error) {
-	out, err := exec.Command(bin, args...).CombinedOutput()
+	out, err := command(bin, args...).CombinedOutput()
 	res := strings.TrimSpace(string(out))
 	if err != nil {
 		if res == "" {
@@ -299,7 +315,7 @@ func simulate(bin string, pre []string, tool, arg string) (string, error) {
 	if strings.TrimSpace(tool) == "" {
 		return "", fmt.Errorf("enter a tool name")
 	}
-	out, err := exec.Command(bin, append(pre, simArgs(tool, arg)...)...).CombinedOutput()
+	out, err := command(bin, append(pre, simArgs(tool, arg)...)...).CombinedOutput()
 	res := strings.TrimSpace(string(out))
 	if err != nil {
 		if res == "" {

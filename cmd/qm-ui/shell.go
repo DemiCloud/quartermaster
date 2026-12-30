@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/DemiCloud/DemiGlass/ui"
-	"github.com/demicloud/quartermaster/internal/target"
 	"github.com/demicloud/quartermaster/internal/version"
 )
 
@@ -15,8 +14,8 @@ func (w *window) menus() []ui.Menu {
 		{Label: "&File", Items: []ui.MenuItem{
 			{Label: "&Refresh", Shortcut: "F5", Do: w.reload},
 			{Label: "&Target", Sub: w.targetMenu()},
-			{Label: "&Install qm hooks...", Disabled: w.tgt.Kind != target.Local, Do: func() { w.confirmHooks("install") }},
-			{Label: "&Uninstall qm hooks...", Disabled: w.tgt.Kind != target.Local, Do: func() { w.confirmHooks("uninstall") }},
+			{Label: "&Install qm hooks...", Do: func() { w.confirmHooks("install") }},
+			{Label: "&Uninstall qm hooks...", Do: func() { w.confirmHooks("uninstall") }},
 			{Separator: true},
 			{Label: "&Quit", Do: w.quit},
 		}},
@@ -67,7 +66,7 @@ func (w *window) rowMenu(i, row int) []ui.MenuItem {
 	if it, ok := w.item(i, row); ok {
 		items = append(items, ui.MenuItem{Label: "&Open", Shortcut: "Enter", Do: func() { w.open(i, row) }})
 		if canToggle(it.Kind) {
-			items = append(items, ui.MenuItem{Label: toggleLabel(it), Shortcut: "Ctrl+E", Disabled: w.tgt.Kind != target.Local, Do: func() { w.toggle(it) }})
+			items = append(items, ui.MenuItem{Label: toggleLabel(it), Shortcut: "Ctrl+E", Do: func() { w.toggle(it) }})
 		}
 		items = append(items, ui.MenuItem{Separator: true})
 	}
@@ -96,20 +95,20 @@ func (w *window) viewMenu() []ui.MenuItem {
 	return []ui.MenuItem{cols}
 }
 
-// confirmHooks previews `qm install|uninstall` on the Local target (dry run), then
+// confirmHooks previews `qm install|uninstall` on the target (dry run), then
 // applies it only if the user confirms. settings.json is backed up by qm itself.
 func (w *window) confirmHooks(verb string) {
-	t, bin := w.tgt, qmBinary()
-	preview, err := runQM(bin, hookArgs(verb, t, true))
+	t := w.tgt
+	preview, err := runQM(hookCommand(verb, t, true))
 	if err != nil {
 		w.errMsg = err.Error()
 		return
 	}
 	label := strings.ToUpper(verb[:1]) + verb[1:]
 	w.app.Confirm(label+" qm hooks", "Changes to "+filepath.Join(t.Claude, "settings.json")+":\n\n"+preview, label, func() {
-		if _, err := runQM(bin, hookArgs(verb, t, false)); err != nil {
+		if _, err := runQM(hookCommand(verb, t, false)); err != nil {
 			w.errMsg = err.Error()
 		}
-		w.reload()
+		w.changed()
 	})
 }

@@ -11,8 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	demibase "github.com/DemiCloud/DemiBase"
 )
 
 // Op is one hook to add.
@@ -55,7 +53,7 @@ func ManifestPath(stateDir string) string { return filepath.Join(stateDir, "inst
 
 // LoadManifest reads the manifest; a missing file returns (nil, nil).
 func LoadManifest(stateDir string) (*Manifest, error) {
-	b, err := os.ReadFile(ManifestPath(stateDir))
+	b, err := ReadFile(ManifestPath(stateDir))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -120,7 +118,7 @@ func indexOfCommand(hooks *Node, cmd string) int {
 }
 
 func parseSettings(path string) (*Node, error) {
-	b, err := os.ReadFile(path)
+	b, err := ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +139,7 @@ func Install(settingsPath, stateDir string, ops []Op, now time.Time, dry bool) (
 	} else if m != nil {
 		return nil, errors.New("already installed; run uninstall first")
 	}
-	orig, err := os.ReadFile(settingsPath)
+	orig, err := ReadFile(settingsPath)
 	if err != nil {
 		return nil, err
 	}
@@ -200,18 +198,18 @@ func Install(settingsPath, stateDir string, ops []Op, now time.Time, dry bool) (
 		return res, nil
 	}
 	m.Backup = filepath.Join(stateDir, "backups", "settings-"+now.UTC().Format("20060102T150405Z")+".json")
-	if err := demibase.WriteFile(m.Backup, orig, 0o600); err != nil {
+	if err := WriteFile(m.Backup, orig, 0o600); err != nil {
 		return nil, err
 	}
 	mode := os.FileMode(0o644)
 	if fi, err := os.Stat(settingsPath); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	if err := demibase.WriteFile(settingsPath, res.New, mode); err != nil {
+	if err := WriteFile(settingsPath, res.New, mode); err != nil {
 		return nil, err
 	}
 	mb, _ := json.MarshalIndent(m, "", "  ")
-	if err := demibase.WriteFile(ManifestPath(stateDir), append(mb, '\n'), 0o600); err != nil {
+	if err := WriteFile(ManifestPath(stateDir), append(mb, '\n'), 0o600); err != nil {
 		return nil, fmt.Errorf("settings changed but manifest not written (backup %s): %w", m.Backup, err)
 	}
 	return res, nil
@@ -290,7 +288,7 @@ func Uninstall(settingsPath, stateDir string, dry bool) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := demibase.WriteFile(settingsPath, res.New, fi.Mode().Perm()); err != nil {
+	if err := WriteFile(settingsPath, res.New, fi.Mode().Perm()); err != nil {
 		return nil, err
 	}
 	if stashChanged {

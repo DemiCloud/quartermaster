@@ -1,8 +1,7 @@
 // qm-ui is the DemiGlass window onto what qm manages: an overview, editors
 // for the ladder's tiers and endpoints, the hooks, plugins, skills, agents and
 // MCP servers Claude Code loads, and the delegation log. Items open in dialogs
-// that explain them and, on the Local target, switch them on and off or edit
-// their files; every write is backed up first.
+// that explain them, switch them on and off or edit their files; every write is backed up first.
 package main
 
 import (
@@ -96,6 +95,7 @@ type window struct {
 	tgt             target.Target
 	targets         []target.Target // WSL distros; Local is implicit
 	scanning        bool            // a background rescan is running
+	stale           bool            // files changed while it ran
 	status          string          // transient status-bar text, e.g. connecting
 	hookInfo        map[string]hookInfo
 	findings        []install.Finding
@@ -111,6 +111,10 @@ func claudeDir() string {
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".claude")
+}
+
+func init() {
+	install.ReadFile, install.WriteFile = readFile, writeFile
 }
 
 func (w *window) init() {
@@ -332,6 +336,8 @@ type scanned struct {
 	errMsg   string
 	hooks    map[string]hookInfo
 	findings []install.Finding
+	doc      *ladderDoc
+	docErr   string
 }
 
 // scan reads the target's inventory and delegation log. Safe off the UI thread.
@@ -362,6 +368,11 @@ func scan(t target.Target) scanned {
 		s.errMsg = err.Error()
 	}
 	s.ev = dlog.Since(ev, firstDay(time.Now()).Unix())
+	if d, err := loadLadder(t.Ladder); err != nil {
+		s.docErr = err.Error()
+	} else {
+		s.doc = d
+	}
 	return s
 }
 
@@ -370,7 +381,7 @@ func (w *window) apply(s scanned) {
 	w.errMsg = s.errMsg
 	w.items = s.items
 	w.hookInfo, w.findings = s.hooks, s.findings
-	w.loadDoc()
+	w.setDoc(s.doc, s.docErr)
 	for i, k := range kinds {
 		w.rows[i] = itemRows(s.items, k.kind)
 		w.rowItems[i] = kindItems(s.items, k.kind)
@@ -397,6 +408,12 @@ func (w *window) apply(s scanned) {
 // reload rescans the current target and blocks until done.
 func (w *window) reload() { w.apply(scan(w.tgt)) }
 
+// changed rescans after a write.
+func (w *window) changed() {
+	w.stale = w.scanning
+	w.reloadAsync()
+}
+
 // reloadAsync rescans in the background for WSL targets, whose files sit behind
 // slow UNC reads. One scan runs at a time, and a result for a target that is no
 // longer selected is dropped.
@@ -414,9 +431,10 @@ func (w *window) reloadAsync() {
 		s := scan(t)
 		w.app.Post(func() {
 			w.scanning = false
-			if w.tgt.Name == t.Name {
+			if w.tgt.Name == t.Name && !w.stale {
 				w.apply(s)
 			} else {
+				w.stale = false
 				w.reloadAsync()
 			}
 		})
@@ -431,10 +449,10 @@ func (w *window) item(tab, row int) (inventory.Item, bool) {
 	return w.rowItems[tab][row], true
 }
 
-// toggle switches one item on or off in the Local target's settings.json
+// toggle switches one item on or off in the target's settings.json
 // (backed up first), rescans and reports the result.
 func (w *window) toggle(it inventory.Item) {
-	if w.tgt.Kind != target.Local || !canToggle(it.Kind) {
+	if !canToggle(it.Kind) {
 		return
 	}
 	on := !it.Enabled
@@ -443,7 +461,7 @@ func (w *window) toggle(it inventory.Item) {
 		w.app.Alert("Cannot change "+it.Name, err.Error())
 		return
 	}
-	w.reload()
+	w.changed()
 	w.app.Toast(verb + " " + it.Kind + " " + it.Name)
 }
 
@@ -506,7 +524,7 @@ func (w *window) drawTable(c *ui.Canvas, body ui.Rect, i int) string {
 		open = func() { w.openRecord(i, row) }
 		if it, ok := w.item(i, row); ok {
 			open = func() { w.open(i, row) }
-			if canToggle(it.Kind) && w.tgt.Kind == target.Local {
+			if canToggle(it.Kind) {
 				flip = func() { w.toggle(it) }
 			}
 			if !it.Enabled {

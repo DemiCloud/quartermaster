@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	demibase "github.com/DemiCloud/DemiBase"
 )
 
 // HookRef is one hook that was switched off and parked outside settings.json.
@@ -32,7 +30,7 @@ func DisabledHooksPath(stateDir string) string { return filepath.Join(stateDir, 
 // DisabledHooks lists hooks currently disabled by qm. A missing stash is not
 // an error.
 func DisabledHooks(stateDir string) ([]HookRef, error) {
-	b, err := os.ReadFile(DisabledHooksPath(stateDir))
+	b, err := ReadFile(DisabledHooksPath(stateDir))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -51,7 +49,7 @@ func saveStash(stateDir string, hooks []HookRef) error {
 		hooks = []HookRef{}
 	}
 	b, _ := json.MarshalIndent(stashFile{Version: 1, Hooks: hooks}, "", "  ")
-	return demibase.WriteFile(DisabledHooksPath(stateDir), append(b, '\n'), 0o600)
+	return WriteFile(DisabledHooksPath(stateDir), append(b, '\n'), 0o600)
 }
 
 func sameHook(r HookRef, event, matcher, command string) bool {
@@ -75,7 +73,7 @@ func DisableHook(settingsPath, stateDir, event, matcher, command string, now tim
 	if err != nil {
 		return err
 	}
-	orig, err := os.ReadFile(settingsPath)
+	orig, err := ReadFile(settingsPath)
 	if err != nil {
 		return err
 	}
@@ -138,7 +136,7 @@ func EnableHook(settingsPath, stateDir, event, matcher, command string, now time
 	if si < 0 {
 		return fmt.Errorf("hook %q is not disabled (%s %q)", command, event, matcher)
 	}
-	orig, err := os.ReadFile(settingsPath)
+	orig, err := ReadFile(settingsPath)
 	if err != nil {
 		return err
 	}

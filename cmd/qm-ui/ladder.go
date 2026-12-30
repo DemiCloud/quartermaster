@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	demibase "github.com/DemiCloud/DemiBase"
 	"github.com/demicloud/quartermaster/internal/policy"
 )
 
@@ -26,7 +25,7 @@ type ladderDoc struct {
 
 // loadLadder reads the ladder at path; a missing file gives the defaults.
 func loadLadder(path string) (*ladderDoc, error) {
-	orig, err := os.ReadFile(path)
+	orig, err := readFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return &ladderDoc{Path: path, P: policy.Default()}, nil
 	}
@@ -73,14 +72,11 @@ func (d *ladderDoc) save(stateDir string, now time.Time) error {
 // holds orig (nil: still absent) and copying it to stateDir/backups.
 func writeChecked(path string, orig, data []byte, stateDir string, now time.Time) error {
 	mode := fs.FileMode(0o600)
-	cur, err := os.ReadFile(path)
+	cur, err := readFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		if orig != nil {
 			return fmt.Errorf("%s was removed since it was opened", path)
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
 		}
 	case err != nil:
 		return err
@@ -88,21 +84,19 @@ func writeChecked(path string, orig, data []byte, stateDir string, now time.Time
 		if orig == nil || !bytes.Equal(cur, orig) {
 			return fmt.Errorf("%s changed on disk since it was opened; reload first", path)
 		}
-		fi, err := os.Stat(path)
-		if err != nil {
-			return err
+		if fi, err := os.Stat(path); err == nil {
+			mode = fi.Mode().Perm()
 		}
-		mode = fi.Mode().Perm()
-		dir := filepath.Join(stateDir, "backups")
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return err
+		base := path
+		if _, linux, ok := splitUNC(path); ok {
+			base = linux // so that Base splits it on any OS
 		}
-		name := now.Format("20060102-150405.000") + "-" + filepath.Base(path)
-		if err := os.WriteFile(filepath.Join(dir, name), cur, 0o600); err != nil {
+		name := now.Format("20060102-150405.000") + "-" + filepath.Base(base)
+		if err := writeFile(filepath.Join(stateDir, "backups", name), cur, 0o600); err != nil {
 			return err
 		}
 	}
-	return demibase.WriteFile(path, data, mode)
+	return writeFile(path, data, mode)
 }
 
 func (d *ladderDoc) tierIndex(name string) int {

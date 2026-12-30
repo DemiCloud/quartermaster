@@ -26,6 +26,7 @@ type Target struct {
 	Claude  string // Claude config dir
 	Log     string // delegation log
 	State   string // qm state dir
+	Ladder  string // ladder.toml
 }
 
 // LocalTarget wraps the paths qm-ui resolves for this machine.
@@ -44,6 +45,7 @@ func ForDistro(d wsl.Distro, home string) Target {
 		Claude:  unc(".claude"),
 		Log:     unc(".local/share/delegation/log.jsonl"),
 		State:   unc(".local/state/quartermaster"),
+		Ladder:  unc(".config/quartermaster/ladder.toml"),
 	}
 }
 
