@@ -183,22 +183,35 @@ func TestPages(t *testing.T) {
 		t.Fatalf("the X must take the endpoint out of the tier: %+v", w.doc.P.Tiers[0])
 	}
 	shot("unassigned")
-	seen, ok := s.Find(w.describe(name))
-	if !ok {
-		t.Fatalf("no unassigned row for %s", name)
-	}
-	zone := w.ed.dropZone
-	for _, e := range []ui.Event{
-		{Kind: ui.EventMouseDown, X: seen.Rect.X + 2, Y: seen.Rect.Y + 2, Button: 1},
-		{Kind: ui.EventMouseMove, X: zone.X + 20, Y: zone.Y + 20},
-		{Kind: ui.EventMouseUp, X: zone.X + 20, Y: zone.Y + 20, Button: 1},
-	} {
-		w.editorEvent(e)
+	drag := func(row string, x, y int32) {
+		t.Helper()
+		seen, ok := s.Find(row)
+		if !ok {
+			t.Fatalf("no row %q", row)
+		}
+		s.Drag(seen.Rect.X+2, seen.Rect.Y+2, x, y)
 		s.Frame()
 	}
+	// Right of the tier's heading, below its options: the endpoint list.
+	required, ok := s.Find("Algorithm")
+	if !ok {
+		t.Fatal("no tier options")
+	}
+	drag(w.describe(name), required.Rect.X+20, required.Rect.Y+100)
 	if !slices.Contains(w.doc.P.Tiers[0].Backends, name) || len(w.doc.unassigned()) != 0 {
 		t.Fatalf("drag must assign %s: %+v, unassigned %v", name, w.doc.P.Tiers[0], w.doc.unassigned())
 	}
+
+	// Dragging it out again returns it to Unassigned.
+	heading, ok := s.Find("Unassigned")
+	if !ok {
+		t.Fatal("no Unassigned heading")
+	}
+	drag(w.describe(name), heading.Rect.X+40, heading.Rect.Y+60)
+	if !slices.Contains(w.doc.unassigned(), name) {
+		t.Fatalf("drag out must unassign %s: %+v", name, w.doc.P.Tiers[0])
+	}
+	drag(w.describe(name), required.Rect.X+20, required.Rect.Y+100)
 
 	// The pencil renames in place.
 	if err := s.Invoke(ui.RoleButton, "Edit "+w.ed.tiers.Items[0]); err != nil {

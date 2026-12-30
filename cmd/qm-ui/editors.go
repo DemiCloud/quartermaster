@@ -26,9 +26,6 @@ type editors struct {
 
 	spare     ui.List // endpoints in no tier
 	spareName []string
-	dropZone  ui.Rect // where the selected tier's endpoints are
-	drag      string  // the spare endpoint being dragged
-	dragOver  bool
 }
 
 func (w *window) initEditors() {
@@ -164,9 +161,23 @@ func (w *window) initEditors() {
 			return items
 		}
 	}
-	// Unassigned endpoints have no order; this is for the grip, which says the
-	// row can be dragged.
-	e.spare.OnMove = func(int, int) {}
+	// Endpoints are dragged between the two lists; the X and the menu make the
+	// same moves.
+	e.members.DragTo = []*ui.List{&e.spare}
+	e.spare.DragTo = []*ui.List{&e.members}
+	e.members.OnReceive = func(_ *ui.List, i, to int) {
+		if t := w.selTier(); t >= 0 && i < len(e.spareName) {
+			w.doc.assign(t, e.spareName[i])
+			w.doc.moveBackend(t, len(w.doc.P.Tiers[t].Backends)-1, to)
+			w.commit()
+		}
+	}
+	e.spare.OnReceive = func(_ *ui.List, i, _ int) {
+		if t := w.selTier(); t >= 0 && i < len(w.doc.P.Tiers[t].Backends) {
+			w.doc.unassign(t, w.doc.P.Tiers[t].Backends[i])
+			w.commit()
+		}
+	}
 	e.spare.OnRemove = func(i int) {
 		if k := spare(i); k >= 0 {
 			w.removeEndpoint(k)
@@ -372,12 +383,11 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 	if e.addingSpare {
 		e.spare.Items = append(e.spare.Items, "")
 	}
-	e.spare.Draw(c, ui.Rect{X: r.X, Y: ly, W: lw, H: listHeight(c, &e.spare, r.Y+r.H-ly)})
+	e.spare.Draw(c, ui.Rect{X: r.X, Y: ly, W: lw, H: r.Y + r.H - ly})
 	if e.nameErr != "" {
 		c.Text(c.Ellipsize(e.nameErr, lw, 13, false), r.X, r.Y+r.H-c.LineHeight(13, false), 13, false, th.Error)
 	}
 
-	e.dropZone = ui.Rect{}
 	t := w.selTier()
 	if t < 0 {
 		return
@@ -406,16 +416,12 @@ func (w *window) drawTiers(c *ui.Canvas, r ui.Rect) {
 	for _, name := range tier.Backends {
 		e.members.Items = append(e.members.Items, w.describe(name))
 	}
-	e.dropZone = ui.Rect{X: x, Y: y, W: width, H: r.Y + r.H - y}
-	if n := int32(len(tier.Backends)); n > 0 {
-		e.members.Draw(c, ui.Rect{X: x, Y: y, W: width, H: min(n*c.RowHeight(), e.dropZone.H)})
-	} else {
-		box := ui.Rect{X: x, Y: y, W: width, H: c.RowHeight() + c.Rows(8, 0)}
+	// The list takes the whole column, so a drop below its rows lands too.
+	e.members.Draw(c, ui.Rect{X: x, Y: y, W: width, H: r.Y + r.H - y})
+	if len(tier.Backends) == 0 {
+		box := ui.Rect{X: x, Y: y, W: width, H: c.Rows(40, 1)}
 		dashed(c, box, th.Faint)
 		c.Tooltip(box, "Drag an endpoint here")
-	}
-	if e.dragOver {
-		dashed(c, e.dropZone, th.Accent)
 	}
 	// Last, so its open list is on top of the endpoints.
 	e.spread.Selected = max(0, slices.Index(spreads, tier.Spread))
@@ -626,39 +632,6 @@ func (w *window) editorEvent(e ui.Event) bool {
 	// Every list sees every event: a click in one takes the keyboard from the others.
 	tiers := ed.tiers.Event(e)
 	members := ed.members.Event(e)
-	if e.Kind == ui.EventMouseDown {
-		ed.spare.Selected = -1 // so that dragSpare sees which row was pressed
-	}
 	spare := ed.spare.Event(e)
-	w.dragSpare(e, spare)
 	return tiers || members || spare
-}
-
-// dragSpare drops a row dragged out of the unassigned list onto the selected
-// tier's endpoints. used says the list took the event.
-func (w *window) dragSpare(e ui.Event, used bool) {
-	ed := &w.ed
-	over := func() bool {
-		z := ed.dropZone
-		return e.X >= z.X && e.X < z.X+z.W && e.Y >= z.Y && e.Y < z.Y+z.H
-	}
-	switch e.Kind {
-	case ui.EventMouseDown:
-		ed.drag, ed.dragOver = "", false
-		// A press on a row selects it; a press on its buttons does not.
-		if i := ed.spare.Selected; used && e.Button == 1 && i >= 0 && i < len(ed.spareName) {
-			ed.drag = ed.spareName[i]
-		}
-	case ui.EventMouseMove:
-		if on := ed.drag != "" && over(); on != ed.dragOver {
-			ed.dragOver = on
-			w.app.Invalidate()
-		}
-	case ui.EventMouseUp:
-		name := ed.drag
-		ed.drag, ed.dragOver = "", false
-		if t := w.selTier(); name != "" && t >= 0 && over() {
-			w.moveTo(w.doc.P.Tiers[t].Name, name)
-		}
-	}
 }
