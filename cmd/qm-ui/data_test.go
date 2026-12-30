@@ -182,9 +182,9 @@ func TestSimulatePrefix(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix paths and file modes")
 	}
-	// A prefix stands in for `wsl.exe -d <distro> -- qm`: it comes before the qm arguments.
-	got, err := simulate("/bin/echo", []string{"-d", "Ubuntu", "--", "qm"}, "Read", "/etc/hosts")
-	if err != nil || !strings.Contains(got, "-d Ubuntu -- qm policy simulate -t Read -f /etc/hosts") {
+	// The wsl.exe prefix comes before the qm arguments.
+	got, err := simulate("/bin/echo", wslQM("Ubuntu"), "Read", "/etc/hosts")
+	if err != nil || !strings.Contains(got, "exec qm \"$@\" qm policy simulate -t Read -f /etc/hosts") {
 		t.Fatalf("got %q, %v", got, err)
 	}
 }

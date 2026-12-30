@@ -276,10 +276,20 @@ func runQM(bin string, args []string) (string, error) {
 	return res, nil
 }
 
+// wslScript finds qm where it is usually installed: wsl.exe starts no login
+// shell, and PATH is often extended only for interactive ones.
+const wslScript = `PATH="$PATH:$HOME/.local/bin:$HOME/go/bin"; exec qm "$@"`
+
+// wslQM is the wsl.exe arguments that come before qm's own. --exec keeps a
+// shell from reading them a second time.
+func wslQM(distro string) []string {
+	return []string{"-d", distro, "--exec", "sh", "-c", wslScript, "qm"}
+}
+
 // simulate runs qm for the current target: directly when local, through wsl.exe otherwise.
 func (w *window) simulate(tool, arg string) (string, error) {
 	if w.tgt.Kind == target.WSL {
-		return simulate("wsl.exe", []string{"-d", w.tgt.Distro, "--", "qm"}, tool, arg)
+		return simulate("wsl.exe", wslQM(w.tgt.Distro), tool, arg)
 	}
 	return simulate(qmBinary(), nil, tool, arg)
 }
