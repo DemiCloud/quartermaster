@@ -22,12 +22,18 @@ import (
 
 // Pages are numbered flat: these, then one table per inventory kind, the four
 // log tables, and Simulate. The tab bar holds these and Simulate: the inventory
-// tables are sub-tabs of the Config tab and the log tables of the Overview tab.
+// tables are sub-tabs of the Config tab and the log tables of the History tab.
 const (
 	tabOverview = iota
 	tabTiers
 	tabEndpoints
 	front // the first inventory page, and the Config tab's place in the tab bar
+)
+
+// Places in the tab bar after Config.
+const (
+	tabHistory = front + 1 + iota
+	tabSimulate
 )
 
 var kinds = []struct{ title, kind string }{
@@ -72,7 +78,7 @@ func tableHelp(i int) string {
 type window struct {
 	app             *ui.App
 	tabs            ui.Tabs
-	history, config ui.Tabs // the sub-tabs of the Overview and Config tabs
+	history, config ui.Tabs // the sub-tabs of the History and Config tabs
 	charts          charts
 	menu            ui.MenuBar
 	title           ui.TitleBar
@@ -119,8 +125,7 @@ func init() {
 
 func (w *window) init() {
 	w.find.Placeholder = "Filter"
-	w.tabs.Titles = []string{"Overview", "Delegation Ladder", "Endpoints", "Config", "Simulate"}
-	w.history.Titles = []string{"Summary"}
+	w.tabs.Titles = []string{"Overview", "Delegation Ladder", "Endpoints", "Config", "History", "Simulate"}
 	w.initEditors()
 	w.tables = make([]ui.Table, len(kinds)+4)
 	w.rows = make([][][4]string, len(kinds))
@@ -248,8 +253,8 @@ func (w *window) init() {
 func (w *window) page() int {
 	logs := front + len(kinds) // the first log table's page
 	switch s := w.tabs.Selected; {
-	case s == tabOverview && w.history.Selected > 0:
-		return logs + w.history.Selected - 1
+	case s == tabHistory:
+		return logs + w.history.Selected
 	case s < front:
 		return s
 	case s == front:
@@ -263,26 +268,23 @@ func (w *window) page() int {
 func (w *window) show(p int) {
 	logs := front + len(kinds)
 	switch {
-	case p == tabOverview:
-		w.history.Select(0)
-		w.tabs.Select(tabOverview)
 	case p < front:
 		w.tabs.Select(p)
 	case p < logs:
 		w.config.Select(p - front)
 		w.tabs.Select(front)
 	case p < logs+len(logTables):
-		w.history.Select(p - logs + 1)
-		w.tabs.Select(tabOverview)
+		w.history.Select(p - logs)
+		w.tabs.Select(tabHistory)
 	default:
-		w.tabs.Select(front + 1)
+		w.tabs.Select(tabSimulate)
 	}
 }
 
 // subTabs is the second tab bar of the shown tab, or nil.
 func (w *window) subTabs() *ui.Tabs {
 	switch w.tabs.Selected {
-	case tabOverview:
+	case tabHistory:
 		return &w.history
 	case front:
 		return &w.config

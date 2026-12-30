@@ -97,14 +97,18 @@ func TestPages(t *testing.T) {
 		t.Errorf("totals = %d ok, %d failed", ok, failed)
 	}
 
-	// The sub-tabs of Overview and Config have their own tab bars.
+	// Overview has no sub-tabs; History and Config have their own tab bars.
 	w.show(tabOverview)
+	if w.subTabs() != nil {
+		t.Fatal("Overview has sub-tabs")
+	}
+	w.tabs.Select(tabHistory)
 	s.Frame()
 	if err := s.ClickText("Supervisors"); err != nil {
 		t.Fatal(err)
 	}
 	if w.page() != front+len(kinds)+1 {
-		t.Fatalf("click on an Overview sub-tab: page %d", w.page())
+		t.Fatalf("click on a History sub-tab: page %d", w.page())
 	}
 
 	w.tabs.Select(tabTiers)

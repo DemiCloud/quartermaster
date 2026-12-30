@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/DemiCloud/DemiGlass/ui"
 	"github.com/demicloud/quartermaster/internal/inventory"
@@ -60,36 +59,8 @@ func (w *window) attention() []string {
 	return out
 }
 
-// ladderSteps is the ladder as numbered stages, tried top to bottom.
-func (w *window) ladderSteps() []ui.Step {
-	if w.doc == nil {
-		return nil
-	}
-	p := w.doc.P
-	var out []ui.Step
-	for _, t := range p.Tiers {
-		step := ui.Step{Title: t.Name}
-		for _, n := range t.Backends {
-			if k := w.doc.backendIndex(n); k >= 0 && p.Backends[k].Model != "" {
-				n += " (" + p.Backends[k].Model + ")"
-			}
-			step.Chips = append(step.Chips, n)
-		}
-		var marks []string
-		if t.Required {
-			marks = append(marks, "required")
-		}
-		if w.paidBy(t.Name) == "yes" {
-			marks = append(marks, "Claude quota")
-		}
-		step.Badge = strings.Join(marks, ", ")
-		out = append(out, step)
-	}
-	return out
-}
-
 // drawOverview draws the summary: headline figures, anything that needs
-// attention, and the delegation log as charts beside the ladder.
+// attention, the ladder, and the delegation log as charts.
 func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 	inner := w.scroll.Draw(c, r)
 	pad, gap := c.Cols(12, 1), c.Cols(10, 1)
@@ -165,27 +136,26 @@ func (w *window) drawOverview(c *ui.Canvas, r ui.Rect) {
 			}
 		})
 	}
+	c.Text("Delegation ladder: work starts at step 1 and moves right when a step fails", x, y, 13, true, c.Theme().Muted)
+	bw := c.Cols(104, 14)
+	c.Button("Edit ladder", x+width-bw, y-c.Rows(4, 0), 0, sel(tabTiers))
+	y += c.RowHeight() + c.Rows(4, 0)
+	if stages := w.stages(); len(stages) > 0 {
+		y += drawLadder(c, stages, x, y, width) + gap
+	} else {
+		c.Text("Not loaded.", x, y, 13, false, c.Theme().Muted)
+		y += lh + gap
+	}
+
 	ch := &w.charts
 	y += chart("Delegation calls per day, by tier", "Nothing has been delegated in the last 14 days.", x, y, width, c.Rows(190, 10), &ch.daily)
 
 	half := (width - gap) / 2
 	right := x + half + gap
 	ly, ry := y, y
-	steps := ui.Steps{Items: w.ladderSteps()}
-	c.Text("Ladder, tried top to bottom", x, ly, 13, true, c.Theme().Muted)
-	ly += lh
-	if len(steps.Items) == 0 {
-		c.Text("Not loaded.", x, ly, 13, false, c.Theme().Muted)
-		ly += lh
-	} else {
-		ly += steps.Draw(c, x, ly, half) + c.Rows(8, 0)
-	}
-	c.Button("Edit ladder", x, ly, 0, sel(tabTiers))
-	ly += c.RowHeight() + gap
-
-	ry += chart("Results by tier", "No calls yet.", right, ry, half, flat(&ch.results), &ch.results)
+	ly += chart("Results by tier", "No calls yet.", x, ly, half, flat(&ch.results), &ch.results)
 	ry += chart("Tokens by tier", "No tokens recorded yet.", right, ry, half, flat(&ch.tokens), &ch.tokens)
-	ry += chart("What became of the work", "No delegation runs yet.", right, ry, half, flat(&ch.outcomes), &ch.outcomes)
+	ly += chart("What became of the work", "No delegation runs yet.", x, ly, half, flat(&ch.outcomes), &ch.outcomes)
 	ry += chart("Outcomes by supervisor", "No delegation runs yet.", right, ry, half, flat(&ch.sups), &ch.sups)
 
 	y = max(ly, ry)
