@@ -1,5 +1,9 @@
 # quartermaster
 
+[![ci](https://github.com/DemiCloud/quartermaster/actions/workflows/ci.yml/badge.svg)](https://github.com/DemiCloud/quartermaster/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/DemiCloud/quartermaster)](https://github.com/DemiCloud/quartermaster/releases)
+[![license](https://img.shields.io/github/license/DemiCloud/quartermaster)](LICENSE)
+
 Control plane for Claude Code: a delegation ladder (local model, free APIs, Haiku, Sonnet),
 hooks that enforce it, and telemetry that shows whether delegating actually saves anything.
 
@@ -7,6 +11,17 @@ Claude Code (CLI, desktop, VS Code) stays the supervisor. `qm` extends it throug
 an MCP server and local files; it does not replace it.
 
 Status: pre-1.0. Policy and flag formats may change.
+
+An example ladder; tiers are defined in `ladder.toml`:
+
+```mermaid
+flowchart LR
+    task([task]) --> local[local model]
+    local -->|not enough| free[free APIs]
+    free -->|not enough| haiku[Haiku]
+    haiku -->|not enough| sonnet[Sonnet]
+    sonnet -->|not enough| sup[supervising session]
+```
 
 ## Install
 
