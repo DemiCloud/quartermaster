@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -68,7 +69,7 @@ func TestLadderEditAndSave(t *testing.T) {
 	if !strings.HasPrefix(string(out), "# my ladder\n") {
 		t.Errorf("header lost:\n%s", out)
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o640 {
+	if fi, _ := os.Stat(path); runtime.GOOS != "windows" && fi.Mode().Perm() != 0o640 {
 		t.Errorf("mode = %v", fi.Mode().Perm())
 	}
 	if baks, _ := filepath.Glob(filepath.Join(dir, "backups", "*-ladder.toml")); len(baks) != 1 {
